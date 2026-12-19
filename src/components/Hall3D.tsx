@@ -14,6 +14,8 @@ interface Props {
   away?: Set<string> | null;
   selectedTable: string | null;
   onSelectTable: (id: string | null) => void;
+  /** guests matching the search box: they glow and jump, everyone else fades */
+  highlightGuests?: Set<string>;
   children?: ReactNode;
 }
 
@@ -31,6 +33,7 @@ interface Target {
   elder: boolean;
   family: string;
   table: string | null;
+  found: boolean;
 }
 
 const SKIN = ['#f1d2b6', '#e6bf9c', '#d6a77f', '#c38e65', '#a8744f'].map((c) => new THREE.Color(c));
@@ -647,7 +650,8 @@ export default function Hall3D(p: Props) {
           lean = tg.seated ? 0.06 + 0.05 * Math.max(0, Math.sin(now / 1900 + phase * 3)) : 0;
         }
         // hover a guest: their whole family waves; pick a table: everyone there bobs once
-        if (hoverFamily && tg.family === hoverFamily) lift += Math.abs(Math.sin(now / 130 + phase)) * 7 + 2;
+        if (tg.found) lift += Math.abs(Math.sin(now / 160 + phase)) * 9 + 4;
+        else if (hoverFamily && tg.family === hoverFamily) lift += Math.abs(Math.sin(now / 130 + phase)) * 7 + 2;
         else if (selFresh && tg.table && tg.table === selTable) lift += Math.abs(Math.sin((now - selAt) / 110 + i * 0.4)) * 5 * (1 - (now - selAt) / 1400);
         place(i, ps.x, ps.z, tg.scale, lift, ps.yaw, lean, sy);
       }
@@ -728,6 +732,10 @@ export default function Hall3D(p: Props) {
       const was = !!prev.assignment[g.id];
       const delay = !seated ? 0 : p.moved.has(g.id) ? 150 : was ? 0 : firstFill ? 80 + tt!.i * 22 + (s ?? 0) * 6 : 1100;
       const color = new THREE.Color(KIND_COLOR[guestKind(g)]);
+      const searching = !!p.highlightGuests?.size;
+      const found = searching && p.highlightGuests!.has(g.id);
+      if (found) color.set('#ffb000');
+      else if (searching) color.lerp(white, 0.75);
       if (p.away?.has(g.id)) color.lerp(white, 0.7);
       // face the middle of the table; chair rows and the lobby face the stage
       let fx = 0;
@@ -748,6 +756,7 @@ export default function Hall3D(p: Props) {
         elder: !!g.elder,
         family: partyOf.get(g.id)?.id ?? g.id,
         table: tt ? tt.t.id : null,
+        found,
       };
     });
     api.current?.setGuests(
@@ -755,7 +764,7 @@ export default function Hall3D(p: Props) {
       guests.map(({ g, party }) => `${g.name} · ${party.name}${p.assignment[g.id] ? ` · Table ${p.assignment[g.id].slice(1)}` : ''}`),
       guests.map(({ g }) => g.id),
     );
-  }, [p.assignment, p.moved, p.away, guests, partyOf, venue]);
+  }, [p.assignment, p.moved, p.away, p.highlightGuests, guests, partyOf, venue]);
 
   useEffect(() => {
     api.current?.setSelected(p.selectedTable);

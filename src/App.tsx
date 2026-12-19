@@ -84,6 +84,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [resultsOpen, setResultsOpen] = useState(false);
   const [section, setSection] = useState<Section>('plan');
   const [panelOpen, setPanelOpen] = useState(true);
   const [guideOff, setGuideOff] = useState(() => localStorage.getItem('ss-guide-off') === '1');
@@ -493,13 +494,55 @@ export default function App() {
               <input
                 placeholder="Find a guest or family"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setResultsOpen(true);
+                }}
+                onFocus={() => setResultsOpen(true)}
+                onKeyDown={(e) => e.key === 'Escape' && setResultsOpen(false)}
                 aria-label="Find a guest on the floor plan"
               />
               {query && (
                 <button className="icon-btn tiny" onClick={() => setQuery('')} aria-label="Clear search">
                   <Icon name="x" />
                 </button>
+              )}
+              {resultsOpen && query.trim().length >= 2 && (
+                <div className="search-results" role="listbox">
+                  {highlight.size === 0 ? (
+                    <p className="sr-empty">No guest or family matches “{query.trim()}”</p>
+                  ) : (
+                    <>
+                      <p className="sr-count">
+                        {highlight.size} found · highlighted on the plan
+                      </p>
+                      {guests
+                        .filter((x) => highlight.has(x.g.id))
+                        .slice(0, 8)
+                        .map((x) => {
+                          const tid = assignment[x.g.id];
+                          return (
+                            <button
+                              key={x.g.id}
+                              role="option"
+                              className="sr-item"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                if (tid) setSelected(tid);
+                                setResultsOpen(false);
+                              }}
+                            >
+                              <span>
+                                <b>{x.g.name}</b> <span className="muted">· {x.party.name}</span>
+                              </span>
+                              <span className={`sr-table ${tid ? '' : 'none'}`}>{tid ? tableById.get(tid)?.label ?? tid : 'Not seated yet'}</span>
+                            </button>
+                          );
+                        })}
+                      {highlight.size > 8 && <p className="sr-count">and {highlight.size - 8} more</p>}
+                    </>
+                  )}
+                </div>
               )}
             </label>
             <span className={`aws-pill ${apiUrl ? 'on' : ''}`} title={apiUrl ? 'Plans run on AWS Step Functions + Lambda' : 'No backend configured; the same solver runs in your browser'}>
@@ -801,6 +844,7 @@ export default function App() {
               away={away}
               selectedTable={selected}
               onSelectTable={setSelected}
+              highlightGuests={highlight}
             >
               {overlays}
             </Hall3D>

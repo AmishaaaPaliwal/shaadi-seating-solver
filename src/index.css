@@ -2837,3 +2837,63 @@ p.sc-why.bad {
   text-anchor: middle;
   letter-spacing: 0.04em;
 }
+
+/* ---- search results ---- */
+.searchbox {
+  position: relative;
+}
+.search-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 320px;
+  max-height: 360px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 6px;
+  z-index: 20;
+}
+.sr-count,
+.sr-empty {
+  margin: 4px 8px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sr-empty {
+  margin: 8px;
+  font-size: 13px;
+}
+.sr-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--ink);
+}
+.sr-item:hover {
+  background: var(--marigold-soft);
+}
+.sr-table {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--maroon);
+  background: var(--maroon-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.sr-table.none {
+  color: var(--muted);
+  background: var(--canvas);
+}
