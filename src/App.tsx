@@ -1,26 +1,38 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiUrl, planSeating, type Via } from './api';
 import { FloorPlan } from './components/FloorPlan';
 import { GuestList } from './components/GuestList';
-import { AddFamily, Hero, Legend, Rules, ScoreCard, ThinkingCard, WorkflowCard } from './components/Panels';
-import { lateKhannaFamily, sampleWedding, type Wedding } from './data/sample';
+import { Icon } from './components/Icon';
+import { AddFamily, AwsPanel, GetStarted, Legend, Rules, ScoreCard, ThinkingCard } from './components/Panels';
+import { KHANNA_ID, lateKhannaFamily, sampleWedding, type Wedding } from './data/sample';
 import type { Assignment, Party, PipelineOutput, Rule } from './solver/types';
 import { computeWarmth, warmthBand } from './solver/warmth';
 
-type Tab = 'plan' | 'guests' | 'rules';
+type Section = 'plan' | 'guests' | 'rules' | 'aws';
+
+/** Everything undo/redo restores. */
+interface Snap {
+  wedding: Wedding;
+  out: PipelineOutput | null;
+  prev: Assignment;
+  via: Via | null;
+  note?: string;
+  stale: boolean;
+}
+
+const fresh = (): Snap => ({ wedding: sampleWedding(), out: null, prev: {}, via: null, stale: false });
+const GITHUB = 'https://github.com/amishaaapaliwal/shaadi-seating-solver';
 
 export default function App() {
-  const [wedding, setWedding] = useState<Wedding>(() => sampleWedding());
-  const [out, setOut] = useState<PipelineOutput | null>(null);
-  const [prevAssignment, setPrevAssignment] = useState<Assignment>({});
-  const [via, setVia] = useState<Via | null>(null);
-  const [note, setNote] = useState<string | undefined>();
+  const [snap, setSnap] = useState<Snap>(fresh);
+  const [past, setPast] = useState<Snap[]>([]);
+  const [future, setFuture] = useState<Snap[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [stale, setStale] = useState(false);
-  const [tab, setTab] = useState<Tab>('plan');
+  const [section, setSection] = useState<Section>('plan');
+  const { wedding, out, stale } = snap;
 
   const venue = useMemo(() => computeWarmth(wedding.venue), [wedding.venue]);
   const tableById = useMemo(() => new Map(venue.tables.map((t) => [t.id, t])), [venue.tables]);
@@ -28,10 +40,7 @@ export default function App() {
     () => wedding.parties.flatMap((party) => party.guests.map((g) => ({ g, party }))),
     [wedding.parties],
   );
-  const labelToId = useMemo(
-    () => new Map(guests.map((x) => [`${x.g.name} (${x.party.name})`, x.g.id])),
-    [guests],
-  );
+  const labelToId = useMemo(() => new Map(guests.map((x) => [`${x.g.name} (${x.party.name})`, x.g.id])), [guests]);
   const nameOf = useMemo(() => new Map(guests.map((x) => [x.g.id, x.g.name])), [guests]);
 
   const assignment = useMemo(() => out?.result.assignment ?? {}, [out]);
@@ -44,28 +53,63 @@ export default function App() {
     const q = query.trim().toLowerCase();
     if (q.length < 2) return new Set<string>();
     return new Set(
-      guests
-        .filter((x) => x.g.name.toLowerCase().includes(q) || x.party.name.toLowerCase().includes(q))
-        .map((x) => x.g.id),
+      guests.filter((x) => x.g.name.toLowerCase().includes(q) || x.party.name.toLowerCase().includes(q)).map((x) => x.g.id),
     );
   }, [query, guests]);
 
-  async function run(mode: 'solve' | 'reseat', w: Wedding, label: string) {
+  // ---- history -------------------------------------------------------------
+  function commit(from: Snap, next: Snap, record = true) {
+    if (record) {
+      setPast((p) => [...p.slice(-40), from]);
+      setFuture([]);
+    }
+    setSnap(next);
+  }
+  function undo() {
+    if (busy || !past.length) return;
+    setFuture((f) => [snap, ...f]);
+    setSnap(past[past.length - 1]);
+    setPast((p) => p.slice(0, -1));
+  }
+  function redo() {
+    if (busy || !future.length) return;
+    setPast((p) => [...p, snap]);
+    setSnap(future[0]);
+    setFuture((f) => f.slice(1));
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+      if ((e.target as Element).closest('input, textarea, select')) return;
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // ---- actions ---------------------------------------------------------------
+  async function run(mode: 'solve' | 'reseat', base: Snap, label: string, from: Snap | null = base) {
     setBusy(label);
     setError(null);
     try {
       const res = await planSeating({
         mode,
-        venue: w.venue,
-        parties: w.parties,
-        rules: w.rules,
-        previous: mode === 'reseat' ? out?.result.assignment : undefined,
+        venue: base.wedding.venue,
+        parties: base.wedding.parties,
+        rules: base.wedding.rules,
+        previous: mode === 'reseat' ? base.out?.result.assignment : undefined,
       });
-      setPrevAssignment(out?.result.assignment ?? {});
-      setOut(res.out);
-      setVia(res.via);
-      setNote(res.note);
-      setStale(false);
+      const next: Snap = {
+        ...base,
+        out: res.out,
+        prev: base.out?.result.assignment ?? {},
+        via: res.via,
+        note: res.note,
+        stale: false,
+      };
+      commit(from ?? base, next, from !== null);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -74,131 +118,224 @@ export default function App() {
   }
 
   const thinking = apiUrl ? 'Asking AWS Step Functions…' : 'Solving…';
+  const solveAll = () => run('solve', snap, thinking);
+  const applyChanges = () => run('reseat', snap, 'Applying with the fewest moves…');
 
   function addParty(party: Party) {
-    const w = { ...wedding, parties: [...wedding.parties, party] };
-    setWedding(w);
-    setTab('plan');
-    if (out) setTimeout(() => run('reseat', w, `Fitting in ${party.name.replace(' (late RSVP)', '')}…`), 700);
-    else setStale(true);
+    const next: Snap = { ...snap, wedding: { ...wedding, parties: [...wedding.parties, party] }, stale: !snap.out };
+    commit(snap, next);
+    setSection('plan');
+    if (snap.out) setTimeout(() => run('reseat', next, `Fitting in ${party.name.replace(' (late RSVP)', '')}…`, null), 700);
   }
   function addRule(rule: Rule) {
-    setWedding({ ...wedding, rules: [...wedding.rules, rule] });
-    setStale(true);
+    commit(snap, { ...snap, wedding: { ...wedding, rules: [...wedding.rules, rule] }, stale: true });
   }
   function removeRule(id: string) {
-    setWedding({ ...wedding, rules: wedding.rules.filter((r) => r.id !== id) });
-    setStale(true);
+    commit(snap, { ...snap, wedding: { ...wedding, rules: wedding.rules.filter((r) => r.id !== id) }, stale: true });
   }
   function reset() {
-    setWedding(sampleWedding());
-    setOut(null);
-    setPrevAssignment({});
-    setVia(null);
+    commit(snap, fresh());
     setSelected(null);
-    setStale(false);
-    setTab('plan');
+    setSection('plan');
   }
 
   const sel = selected ? tableById.get(selected) : null;
   const selGuests = sel ? guests.filter((x) => assignment[x.g.id] === sel.id) : [];
   const seats = venue.tables.reduce((s, t) => s + t.seats, 0);
   const hardCount = out?.result.violations.filter((v) => v.hard).length ?? 0;
+  const khannaIn = wedding.parties.some((x) => x.id === KHANNA_ID);
+
+  const rail: [Section, string, string, string][] = [
+    ['plan', 'plan', 'Plan', hardCount ? String(hardCount) : ''],
+    ['guests', 'users', 'Guests', ''],
+    ['rules', 'rules', 'Rules', String(wedding.rules.length)],
+    ['aws', 'cloud', 'AWS', ''],
+  ];
 
   return (
-    <div className="app">
-      <header className="top">
-        <div className="brand">
+    <div className="shell">
+      <nav className="rail" aria-label="Sections">
+        <div className="rail-logo" title="Shaadi Seating Solver">
           <Logo />
-          <div>
-            <h1>Shaadi Seating Solver</h1>
-            <p className="sub">
-              Sharma × Kapoor wedding · {guests.length} guests · {venue.tables.length} tables · {seats} seats
-            </p>
-          </div>
         </div>
-        <div className={`aws-status ${apiUrl ? 'on' : ''}`}>
-          <span className="pulse" />
-          {apiUrl ? (
-            <span>
-              <b>Live on AWS</b> · Step Functions + Lambda
-            </span>
-          ) : (
-            <span>
-              <b>Offline mode</b> · solving in the browser
-            </span>
-          )}
-        </div>
-      </header>
+        {rail.map(([id, icon, label, badge]) => (
+          <button key={id} className={`rail-btn ${section === id ? 'on' : ''}`} onClick={() => setSection(id)} aria-current={section === id}>
+            <Icon name={icon} />
+            <span>{label}</span>
+            {badge && <i className={`rail-badge ${id === 'plan' ? 'bad' : ''}`}>{badge}</i>}
+          </button>
+        ))}
+        <div className="rail-spacer" />
+        <a className="rail-btn" href={GITHUB} target="_blank" rel="noreferrer">
+          <Icon name="code" />
+          <span>Code</span>
+        </a>
+      </nav>
 
-      <main className="layout">
-        <section className="plan-card">
-          <div className="toolbar">
-            <div className="actions">
-              <button className="primary" disabled={!!busy} onClick={() => run('solve', wedding, thinking)}>
-                {out ? '↻ Re-plan from scratch' : `Seat all ${guests.length} guests`}
-              </button>
-              <button
-                className="accent"
-                disabled={!!busy || !out}
-                onClick={() => addParty(lateKhannaFamily())}
-                title={out ? 'A family of 6 with a dadi in a wheelchair RSVPs the morning of the wedding' : 'Make a plan first'}
-              >
-                📞 Late RSVP: Khanna family +6
-              </button>
-              {stale && out && (
-                <button className="warn" disabled={!!busy} onClick={() => run('reseat', wedding, 'Applying with fewest moves…')}>
-                  Apply changes with fewest moves
-                </button>
-              )}
-              <button className="ghost" disabled={!!busy} onClick={reset}>
-                Reset
-              </button>
-            </div>
-            <input
-              className="search"
-              placeholder="🔍 Find a guest…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label="Find a guest on the floor plan"
-            />
-          </div>
-          <div className="floor-wrap">
-            <FloorPlan
-              venue={venue}
-              parties={wedding.parties}
-              assignment={assignment}
-              moved={moved}
-              problemTables={problemTables}
-              highlightGuests={highlight}
-              selectedTable={selected}
-              onSelectTable={(id) => setSelected(id)}
-            />
-            {busy && (
-              <div className="busy" role="status">
-                <span className="spinner" /> {busy}
-              </div>
-            )}
-          </div>
-          <Legend />
-        </section>
-
-        <aside className="side">
+      <aside className="panel">
+        <header className="panel-head">
+          <p className="brandline">Shaadi Seating Solver</p>
+          <h1>Sharma × Kapoor wedding</h1>
+          <p className="muted small">
+            {guests.length} guests · {venue.tables.length} tables · {seats} seats
+          </p>
+        </header>
+        <div className="panel-body">
           {error && <div className="card error">{error}</div>}
 
+          {section === 'plan' && (
+            <>
+              {!out && <GetStarted guests={guests.length} tables={venue.tables.length} busy={!!busy} onStart={solveAll} />}
+              {out && <ScoreCard out={out} stale={stale} />}
+              {stale && out && (
+                <button className="btn primary block" disabled={!!busy} onClick={applyChanges}>
+                  Apply changes with the fewest moves
+                </button>
+              )}
+              {out && out.result.violations.length > 0 && (
+                <div className="card">
+                  <h2>Things to check</h2>
+                  <ul className="problems">
+                    {out.result.violations.slice(0, 8).map((v, i) => (
+                      <li key={i} className={v.hard ? 'hard' : 'soft'}>
+                        <button className="link" onClick={() => v.tableId && setSelected(v.tableId)}>
+                          {v.message}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {out && <AddFamily onAdd={addParty} disabled={!!busy} />}
+              {out && <ThinkingCard out={out} />}
+            </>
+          )}
+          {section === 'guests' && (
+            <GuestList
+              parties={wedding.parties}
+              tables={venue.tables}
+              rules={wedding.rules}
+              assignment={assignment}
+              prevAssignment={snap.prev}
+              result={out?.result ?? null}
+              onSelectTable={setSelected}
+            />
+          )}
+          {section === 'rules' && (
+            <>
+              <Rules
+                rules={wedding.rules}
+                nameOf={nameOf}
+                labels={[...labelToId.keys()]}
+                labelToId={labelToId}
+                onAdd={addRule}
+                onRemove={removeRule}
+              />
+              {stale && out && (
+                <button className="btn primary block" disabled={!!busy} onClick={applyChanges}>
+                  Apply rules with the fewest moves
+                </button>
+              )}
+            </>
+          )}
+          {section === 'aws' && <AwsPanel out={out} via={snap.via} note={snap.note} />}
+        </div>
+        <footer className="panel-foot">
+          Built for WinterHacks 2026 ·{' '}
+          <a href={GITHUB} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+        </footer>
+      </aside>
+
+      <main className="work">
+        <FloorPlan
+          venue={venue}
+          parties={wedding.parties}
+          assignment={assignment}
+          moved={moved}
+          problemTables={problemTables}
+          highlightGuests={highlight}
+          selectedTable={selected}
+          onSelectTable={setSelected}
+        >
+          <div className="float toolbar-main" role="toolbar" aria-label="Plan actions">
+            <button className="btn primary" disabled={!!busy} onClick={solveAll}>
+              <Icon name="sparkles" />
+              {out ? 'Re-plan everyone' : `Seat all ${guests.length} guests`}
+            </button>
+            <button
+              className="btn"
+              disabled={!!busy || !out || khannaIn}
+              onClick={() => addParty(lateKhannaFamily())}
+              title={
+                !out
+                  ? 'Make a plan first'
+                  : khannaIn
+                    ? 'The Khanna family is already here. Undo to try again.'
+                    : 'A family of 6 with a dadi in a wheelchair RSVPs the morning of the wedding'
+              }
+            >
+              <Icon name="phone" />
+              Late RSVP <span className="btn-note">Khanna +6</span>
+            </button>
+            <span className="sep" />
+            <button className="icon-btn" onClick={undo} disabled={!!busy || !past.length} title="Undo (⌘Z)" aria-label="Undo">
+              <Icon name="undo" />
+            </button>
+            <button className="icon-btn" onClick={redo} disabled={!!busy || !future.length} title="Redo (⇧⌘Z)" aria-label="Redo">
+              <Icon name="redo" />
+            </button>
+            <button className="icon-btn" onClick={reset} disabled={!!busy || (!out && !past.length)} title="Start over" aria-label="Start over">
+              <Icon name="reset" />
+            </button>
+          </div>
+
+          <div className="float toolbar-right">
+            <label className="searchbox">
+              <Icon name="search" />
+              <input
+                placeholder="Find a guest or family"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Find a guest on the floor plan"
+              />
+              {query && (
+                <button className="icon-btn tiny" onClick={() => setQuery('')} aria-label="Clear search">
+                  <Icon name="x" />
+                </button>
+              )}
+            </label>
+            <span className={`aws-pill ${apiUrl ? 'on' : ''}`} title={apiUrl ? 'Plans run on AWS Step Functions + Lambda' : 'No backend configured; the same solver runs in your browser'}>
+              <span className="pulse" />
+              {apiUrl ? (
+                <span>
+                  <b>Live on AWS</b> · Step Functions
+                </span>
+              ) : (
+                <span>
+                  <b>Offline</b> · solving in browser
+                </span>
+              )}
+            </span>
+          </div>
+
           {sel && (
-            <div className="card drawer">
+            <div className="float inspector">
               <div className="card-head">
                 <h2>
-                  {sel.label}{' '}
-                  <span className={`band band-${warmthBand(sel.warmth ?? 0.5)}`}>{warmthBand(sel.warmth ?? 0.5)}</span>
+                  {sel.label} <span className={`band band-${warmthBand(sel.warmth ?? 0.5)}`}>{warmthBand(sel.warmth ?? 0.5)}</span>
                 </h2>
-                <button className="ghost small" onClick={() => setSelected(null)} aria-label="Close table details">
-                  ✕
+                <button className="icon-btn tiny" onClick={() => setSelected(null)} aria-label="Close table details">
+                  <Icon name="x" />
                 </button>
               </div>
+              <p className="muted small">
+                {selGuests.length}/{sel.seats} seated · warmth {(sel.warmth ?? 0).toFixed(2)}
+                {sel.wheelchairSpaces > 0 && ` · ♿ ${sel.wheelchairSpaces} spaces`}
+              </p>
               <ul className="notes">
-                {(out?.tableNotes[sel.id] ?? [`Warmth ${(sel.warmth ?? 0).toFixed(2)}`]).slice(1).map((n) => (
+                {(out?.tableNotes[sel.id] ?? []).slice(1).map((n) => (
                   <li key={n}>{n}</li>
                 ))}
               </ul>
@@ -223,82 +360,14 @@ export default function App() {
             </div>
           )}
 
-          <div className="tabs" role="tablist">
-            {(
-              [
-                ['plan', 'Plan', hardCount ? String(hardCount) : ''],
-                ['guests', 'Guests', String(guests.length)],
-                ['rules', 'Rules', String(wedding.rules.length)],
-              ] as [Tab, string, string][]
-            ).map(([id, label, badge]) => (
-              <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
-                {label}
-                {badge && <span className={`tab-badge ${id === 'plan' ? 'bad' : ''}`}>{badge}</span>}
-              </button>
-            ))}
-          </div>
-
-          {tab === 'plan' && (
-            <>
-              {!out && <Hero guests={guests.length} tables={venue.tables.length} busy={!!busy} onStart={() => run('solve', wedding, thinking)} />}
-              {out && <ScoreCard out={out} stale={stale} />}
-              {out && out.result.violations.length > 0 && (
-                <div className="card">
-                  <h2>Things to check</h2>
-                  <ul className="problems">
-                    {out.result.violations.slice(0, 8).map((v, i) => (
-                      <li key={i} className={v.hard ? 'hard' : 'soft'}>
-                        <button className="link" onClick={() => v.tableId && setSelected(v.tableId)}>
-                          {v.message}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {out && <AddFamily onAdd={addParty} disabled={!!busy} />}
-              {out && <ThinkingCard out={out} />}
-              {out && <WorkflowCard out={out} via={via} note={note} />}
-            </>
-          )}
-          {tab === 'guests' && (
-            <div className="card">
-              <GuestList
-                parties={wedding.parties}
-                tables={venue.tables}
-                rules={wedding.rules}
-                assignment={assignment}
-                prevAssignment={prevAssignment}
-                result={out?.result ?? null}
-                onSelectTable={setSelected}
-              />
+          <Legend />
+          {busy && (
+            <div className="float toast" role="status">
+              <span className="spinner" /> {busy}
             </div>
           )}
-          {tab === 'rules' && (
-            <div className="card">
-              <Rules
-                rules={wedding.rules}
-                nameOf={nameOf}
-                labels={[...labelToId.keys()]}
-                labelToId={labelToId}
-                onAdd={addRule}
-                onRemove={removeRule}
-              />
-              {stale && out && (
-                <button className="warn full" disabled={!!busy} onClick={() => run('reseat', wedding, 'Applying with fewest moves…')}>
-                  Apply rules with fewest moves
-                </button>
-              )}
-            </div>
-          )}
-        </aside>
+        </FloorPlan>
       </main>
-      <footer className="foot">
-        Built for WinterHacks 2026 on AWS Amplify, AWS Step Functions and AWS Lambda ·{' '}
-        <a href="https://github.com/amishaaapaliwal/shaadi-seating-solver" target="_blank" rel="noreferrer">
-          Source on GitHub
-        </a>
-      </footer>
     </div>
   );
 }

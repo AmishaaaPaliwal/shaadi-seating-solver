@@ -46,7 +46,7 @@ export function sampleVenue(): Venue {
         id,
         label: `Table ${n}`,
         x: 110 + c * 130,
-        y: 178 + r * 86,
+        y: 190 + r * 100,
         seats: 10,
         wheelchairSpaces: wheelchair.has(id) ? 2 : 0,
       });
@@ -55,20 +55,20 @@ export function sampleVenue(): Venue {
   }
   return {
     width: 1000,
-    height: 700,
-    stage: { x: 330, y: 24, w: 340, h: 80 },
+    height: 760,
+    stage: { x: 340, y: 30, w: 320, h: 78 },
     tables,
     heaters: [
-      { x: 30, y: 210 },
-      { x: 970, y: 210 },
-      { x: 500, y: 135 },
-      { x: 30, y: 390 },
-      { x: 970, y: 390 },
+      { x: 26, y: 230 },
+      { x: 974, y: 230 },
+      { x: 500, y: 126 },
+      { x: 26, y: 440 },
+      { x: 974, y: 440 },
     ],
     draughts: [
-      { x: 500, y: 700, label: 'Main door' },
-      { x: 1000, y: 635, label: 'Side door' },
-      { x: 0, y: 645, label: 'Window' },
+      { x: 500, y: 760, label: 'Main door' },
+      { x: 1000, y: 700, label: 'Side door' },
+      { x: 0, y: 710, label: 'Window' },
     ],
   };
 }
@@ -164,14 +164,13 @@ export function sampleWedding(seed = 7, total = 400): Wedding {
   return { venue: sampleVenue(), parties, rules };
 }
 
-let lateCounter = 0;
+export const KHANNA_ID = 'late-khanna';
 /** A family that RSVPs the morning of the wedding. */
 export function lateKhannaFamily(): Party {
-  const n = ++lateCounter;
-  const id = (s: string) => `late${n}-${s}`;
+  const id = (s: string) => `khanna-${s}`;
   return {
-    id: `late-${n}`,
-    name: n === 1 ? 'Khanna family (late RSVP)' : `Khanna family #${n} (late RSVP)`,
+    id: KHANNA_ID,
+    name: 'Khanna family (late RSVP)',
     side: 'groom',
     late: true,
     guests: [

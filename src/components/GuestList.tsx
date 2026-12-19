@@ -17,6 +17,7 @@ interface Props {
 export function GuestList(p: Props) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [seg, setSeg] = useState<'toseat' | 'seated' | 'all'>('all');
   const [open, setOpen] = useState<string | null>(null);
   const tables = useMemo(() => new Map(p.tables.map((t) => [t.id, t])), [p.tables]);
   const nameOf = useMemo(
@@ -40,7 +41,10 @@ export function GuestList(p: Props) {
     issues: all.filter((x) => issues.has(x.g.id)).length,
   };
   const ql = q.trim().toLowerCase();
+  const seatedN = all.filter((x) => p.assignment[x.g.id]).length;
   const rows = all.filter(({ g, party }) => {
+    if (seg === 'toseat' && p.assignment[g.id]) return false;
+    if (seg === 'seated' && !p.assignment[g.id]) return false;
     if (ql && !g.name.toLowerCase().includes(ql) && !party.name.toLowerCase().includes(ql)) return false;
     switch (filter) {
       case 'elder':
@@ -71,7 +75,21 @@ export function GuestList(p: Props) {
   ];
 
   return (
-    <div className="guests">
+    <div className="card guests">
+      <div className="seg" role="tablist" aria-label="Seated or not">
+        {(
+          [
+            ['toseat', 'To seat', all.length - seatedN],
+            ['seated', 'Seated', seatedN],
+            ['all', 'All', all.length],
+          ] as const
+        ).map(([id, label, n]) => (
+          <button key={id} role="tab" aria-selected={seg === id} className={seg === id ? 'on' : ''} onClick={() => setSeg(id)}>
+            {label}
+            <span className="n">{n}</span>
+          </button>
+        ))}
+      </div>
       <input
         className="search full"
         placeholder={`Search ${all.length} guests or families…`}

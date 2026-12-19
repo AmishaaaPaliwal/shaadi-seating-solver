@@ -24,34 +24,47 @@ export function Tile({ icon, label, value, total, ok }: { icon: string; label: s
   );
 }
 
-export function Hero({ guests, tables, onStart, busy }: { guests: number; tables: number; onStart: () => void; busy: boolean }) {
+export function GetStarted({ guests, tables, onStart, busy }: { guests: number; tables: number; onStart: () => void; busy: boolean }) {
   return (
-    <div className="card hero">
-      <p className="eyebrow">The seating chart, solved</p>
-      <h2 className="hero-title">
-        {guests} guests. {tables} tables. <span>One click.</span>
-      </h2>
-      <p className="hero-sub">
-        Planning seats by hand for a big Indian wedding takes days, and one late RSVP undoes it. This planner
-        respects what matters to families:
+    <div className="card start">
+      <p className="eyebrow">Step one</p>
+      <h2 className="start-title">Seat all {guests} guests in one click</h2>
+      <p>
+        Your guests are waiting at the entrance. The planner puts them at {tables} tables and keeps every family promise:
       </p>
-      <ul className="hero-points">
+      <ul className="checks">
         <li>
-          <span>🔥</span> Grandparents get the warm tables, away from the door
+          <span className="ic">🔥</span>
+          <span>
+            <b>Elders get the warm tables</b>, near the heaters and away from the doors
+          </span>
         </li>
         <li>
-          <span>♿</span> Wheelchairs only where chairs were removed
+          <span className="ic">♿</span>
+          <span>
+            <b>Wheelchairs only where chairs were removed</b>, at tables marked ♿
+          </span>
         </li>
         <li>
-          <span>🚫</span> Feuding relatives never share a table
+          <span className="ic">🚫</span>
+          <span>
+            <b>Feuding relatives never share a table</b>, like the two uncles
+          </span>
         </li>
         <li>
-          <span>👨‍👩‍👧</span> Families sit together; sides stay grouped
+          <span className="ic">👨‍👩‍👧</span>
+          <span>
+            <b>Families sit together</b>, and bride's and groom's sides stay grouped
+          </span>
         </li>
       </ul>
-      <button className="primary big" onClick={onStart} disabled={busy}>
-        Seat all {guests} guests →
+      <button className="btn primary block" onClick={onStart} disabled={busy}>
+        ✦ Seat everyone automatically
       </button>
+      <p className="next-step">
+        <b>Step two:</b> try a late RSVP. A family of 6 calls on the morning of the wedding, and the plan adapts with the
+        fewest moves.
+      </p>
     </div>
   );
 }
@@ -171,25 +184,62 @@ export function WorkflowCard({ out, via, note }: { out: PipelineOutput; via: Via
   );
 }
 
+export function AwsPanel({ out, via, note }: { out: PipelineOutput | null; via: Via | null; note?: string }) {
+  return (
+    <>
+      <div className="card">
+        <p className="eyebrow">Under the hood</p>
+        <h2>Built on AWS</h2>
+        <p className="muted small">Every plan is one run of a serverless workflow. Nothing runs when nobody is planning.</p>
+        <ol className="flow">
+          <li>
+            <span className="svc">AWS Amplify</span>
+            <b>Hosts this app</b>
+            Builds and deploys from GitHub on every push.
+          </li>
+          <li>
+            <span className="svc">AWS Lambda · function URL</span>
+            <b>Receives the guest list</b>
+            Checks the request and starts the workflow.
+          </li>
+          <li>
+            <span className="svc">AWS Step Functions · Express</span>
+            <b>Validate → Solve or Reseat → Explain</b>
+            A Choice state picks the fewest-moves reseat when a family RSVPs late.
+          </li>
+          <li>
+            <span className="svc">AWS Lambda × 3 steps</span>
+            <b>The seating solver</b>
+            The same TypeScript runs here and as the in-browser fallback.
+          </li>
+        </ol>
+      </div>
+      {out ? (
+        <WorkflowCard out={out} via={via} note={note} />
+      ) : (
+        <div className="card muted small">Make a plan to see the workflow run, step by step.</div>
+      )}
+    </>
+  );
+}
+
 export function Legend() {
   const items: [string, string][] = [
     ['dot g-elder', 'Elder'],
     ['dot g-wc', 'Wheelchair'],
     ['dot g-child', 'Child'],
     ['dot g-adult', 'Adult'],
-    ['dot chair-dot', 'Empty chair'],
     ['dot moved-dot', 'Moved'],
-    ['swatch warm', 'Warm table'],
-    ['swatch cold', 'Draughty table'],
+    ['ring warm', 'Warm table'],
+    ['ring cold', 'Draughty table'],
   ];
   return (
-    <div className="legend">
+    <div className="float legend">
       {items.map(([cls, label]) => (
         <span key={label}>
           <i className={cls} /> {label}
         </span>
       ))}
-      <span className="muted">Hover a guest to see their family · click a table for details</span>
     </div>
   );
 }
@@ -291,7 +341,8 @@ export function Rules(p: {
   const idb = p.labelToId.get(b);
 
   return (
-    <div className="rules-panel">
+    <div className="card rules-panel">
+      <h2>Family rules</h2>
       <p className="muted small">
         Every family has its stories. Tell the planner who must never share a table, and who should.
       </p>
