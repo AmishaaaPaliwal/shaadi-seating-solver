@@ -262,7 +262,7 @@ export default function Hall3D(p: Props) {
       canopy.position.set(cx, 106, cz);
       canopy.castShadow = true;
       add(canopy);
-      const tex = textTexture('✦ Mandap ✦', { w: 512, h: 128, font: '500 64px Fraunces, Georgia, serif', color: '#fff' });
+      const tex = textTexture(`✦ ${venue.stage.label ?? 'Mandap'} ✦`, { w: 512, h: 128, font: '500 64px Fraunces, Georgia, serif', color: '#fff' });
       disposables.push(tex);
       const sign = new THREE.Mesh(geo(new THREE.PlaneGeometry(180, 45)), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
       sign.rotation.x = -Math.PI / 2;

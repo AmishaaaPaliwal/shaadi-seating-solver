@@ -1,6 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { apiUrl, planSeating, type Via } from './api';
 import { DayOf } from './components/DayOf';
+import { ImportGuests } from './components/ImportGuests';
+import { downloadCsv, PrintSheet } from './components/PrintSheet';
+import { SharePanel, type Published } from './components/SharePanel';
+import { EVENTS, eventWedding, type EventKey, type GuestBook } from './data/events';
+import type { Directory } from './directory';
 import { checkDrop as checkDropRule } from './components/dragCheck';
 import { FloorPlan } from './components/FloorPlan';
 import { GuestList } from './components/GuestList';
@@ -13,7 +18,8 @@ import { checkManualPlan } from './solver/pipeline';
 import type { Assignment, Party, PipelineOutput, Rule, Table, Venue } from './solver/types';
 import { computeWarmth, warmthBand } from './solver/warmth';
 
-type Section = 'plan' | 'guests' | 'rules' | 'dayof' | 'aws';
+type Section = 'plan' | 'guests' | 'rules' | 'dayof' | 'share' | 'aws';
+const TITLE = 'Sharma × Kapoor wedding';
 
 /** Everything undo/redo restores. */
 interface Snap {
@@ -30,17 +36,30 @@ interface Snap {
   released: number;
 }
 
-const fresh = (): Snap => ({
-  wedding: sampleWedding(),
+interface Book extends GuestBook {
+  /** still the built-in sample guests (which come with a demo waitlist) */
+  sample: boolean;
+}
+const sampleBook = (): Book => {
+  const w = sampleWedding();
+  return { parties: w.parties, rules: w.rules, sample: true };
+};
+const fresh = (key: EventKey = 'wedding', book: Book = sampleBook()): Snap => ({
+  wedding: eventWedding(key, book),
   out: null,
   prev: {},
   via: null,
   stale: false,
   run: null,
   arrived: {},
-  waitlist: sampleWaitlist(),
+  waitlist: book.sample ? sampleWaitlist() : [],
   released: 0,
 });
+interface EventState {
+  snap: Snap;
+  past: Snap[];
+  future: Snap[];
+}
 const Hall3D = lazy(() => import('./components/Hall3D'));
 const hasWebGL = () => {
   try {
@@ -52,7 +71,11 @@ const hasWebGL = () => {
 const GITHUB = 'https://github.com/amishaaapaliwal/shaadi-seating-solver';
 
 export default function App() {
-  const [snap, setSnap] = useState<Snap>(fresh);
+  const [book, setBook] = useState<Book>(sampleBook);
+  const [eventKey, setEventKey] = useState<EventKey>('wedding');
+  const [stash, setStash] = useState<Partial<Record<EventKey, EventState>>>({});
+  const [published, setPublished] = useState<Partial<Record<EventKey, Published>>>({});
+  const [snap, setSnap] = useState<Snap>(() => fresh('wedding', book));
   const [past, setPast] = useState<Snap[]>([]);
   const [future, setFuture] = useState<Snap[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -303,8 +326,54 @@ export default function App() {
     setMode3d(false);
   }
 
+  // ---- events --------------------------------------------------------------
+  function switchEvent(k: EventKey) {
+    if (k === eventKey || busy) return;
+    const next = stash[k] ?? { snap: fresh(k, book), past: [], future: [] };
+    setStash((st) => ({ ...st, [eventKey]: { snap, past, future }, [k]: undefined }));
+    setSnap(next.snap);
+    setPast(next.past);
+    setFuture(next.future);
+    setEventKey(k);
+    setSelected(null);
+    setEditLayout(false);
+  }
+  function importGuests(parties: Party[]) {
+    const nb: Book = { parties, rules: [], sample: false };
+    setBook(nb);
+    setStash({});
+    setPublished({});
+    commit(snap, fresh(eventKey, nb));
+    setSelected(null);
+    setSection('plan');
+  }
+
+  // ---- share / export ------------------------------------------------------
+  const eventName = EVENTS.find((e) => e.key === eventKey)!.name;
+  const planSig = useMemo(() => {
+    let h = 7;
+    for (const [g, t] of Object.entries(assignment).sort()) for (const c of g + t) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return `${Object.keys(assignment).length}:${h}`;
+  }, [assignment]);
+  function buildDirectory(id: string): Directory {
+    return {
+      id,
+      title: TITLE,
+      event: eventName,
+      updatedAt: new Date().toISOString(),
+      venue: {
+        width: venue.width,
+        height: venue.height,
+        stage: venue.stage,
+        draughts: venue.draughts,
+        tables: venue.tables.map(({ id, label, x, y, seats, shape }) => ({ id, label, x, y, seats, shape })),
+      },
+      guests: guests.filter((x) => assignment[x.g.id]).map((x) => ({ n: x.g.name, f: x.party.name, t: assignment[x.g.id] })),
+    };
+  }
+
   function reset() {
-    commit(snap, fresh());
+    commit(snap, fresh(eventKey, book));
     setSelected(null);
     setEditLayout(false);
     setSection('plan');
@@ -324,7 +393,8 @@ export default function App() {
   const rail: [Section, string, string, string][] = [
     ['plan', 'plan', 'Plan', hardCount ? String(hardCount) : ''],
     ['guests', 'users', 'Guests', ''],
-    ['rules', 'rules', 'Rules', String(wedding.rules.length)],
+    ['rules', 'rules', 'Rules', wedding.rules.length ? String(wedding.rules.length) : ''],
+    ['share', 'qr', 'Share', ''],
     ['dayof', 'door', 'Day-of', snap.waitlist.length && dayOn ? String(snap.waitlist.length) : ''],
     ['aws', 'cloud', 'AWS', ''],
   ];
@@ -473,6 +543,7 @@ export default function App() {
 
   return (
     <div className="shell">
+      {out && <PrintSheet title={TITLE} event={eventName} parties={wedding.parties} tables={venue.tables} assignment={assignment} />}
       <nav className="rail" aria-label="Sections">
         <div className="rail-logo" title="Shaadi Seating Solver">
           <Logo />
@@ -494,9 +565,24 @@ export default function App() {
       <aside className="panel">
         <header className="panel-head">
           <p className="brandline">Shaadi Seating Solver</p>
-          <h1>Sharma × Kapoor wedding</h1>
+          <h1>{TITLE}</h1>
+          <div className="event-tabs" role="tablist" aria-label="Wedding events">
+            {EVENTS.map((e) => (
+              <button
+                key={e.key}
+                role="tab"
+                aria-selected={eventKey === e.key}
+                className={eventKey === e.key ? 'on' : ''}
+                onClick={() => switchEvent(e.key)}
+                title={`${e.who} · ${e.hall}`}
+              >
+                {e.name}
+                {(e.key === eventKey ? !!out : !!stash[e.key]?.snap.out) && <i className="dot" />}
+              </button>
+            ))}
+          </div>
           <p className="muted small">
-            {guests.length} guests · {venue.tables.length} tables · {seats} seats
+            {guests.length} guests · {venue.tables.length} {venue.tables.every((t) => t.shape === 'row') ? 'rows' : 'tables'} · {seats} seats
           </p>
         </header>
         <div className="panel-body">
@@ -529,6 +615,7 @@ export default function App() {
               {snap.run && <ThinkingCard out={snap.run} />}
             </>
           )}
+          {section === 'guests' && <ImportGuests seats={seats} onImport={importGuests} />}
           {section === 'guests' && (
             <GuestList
               parties={wedding.parties}
@@ -557,6 +644,35 @@ export default function App() {
               )}
             </>
           )}
+          {section === 'share' && (
+            <>
+              <SharePanel
+                eventKey={eventKey}
+                eventName={eventName}
+                build={buildDirectory}
+                sig={planSig}
+                published={published[eventKey]}
+                onPublished={(p) => setPublished((x) => ({ ...x, [eventKey]: p }))}
+                hasPlan={!!out}
+              />
+              <div className="card">
+                <h2>Print and export</h2>
+                <p className="muted small">An A–Z list for the entrance board plus every table's guests, or a spreadsheet for the caterer.</p>
+                <div className="share-actions">
+                  <button className="btn" disabled={!out} onClick={() => window.print()}>
+                    <Icon name="print" /> Print seating chart
+                  </button>
+                  <button
+                    className="btn"
+                    disabled={!out}
+                    onClick={() => downloadCsv(`seating-${eventKey}.csv`, wedding.parties, venue.tables, assignment)}
+                  >
+                    <Icon name="download" /> Download CSV
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
           {section === 'dayof' && (
             <DayOf
               parties={wedding.parties}
@@ -575,12 +691,6 @@ export default function App() {
           )}
           {section === 'aws' && <AwsPanel out={snap.run} via={snap.via} note={snap.note} />}
         </div>
-        <footer className="panel-foot">
-          Built for WinterHacks 2026 ·{' '}
-          <a href={GITHUB} target="_blank" rel="noreferrer">
-            GitHub
-          </a>
-        </footer>
       </aside>
 
       <main className="work">

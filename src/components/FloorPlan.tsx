@@ -375,7 +375,7 @@ export function FloorPlan(p: Props) {
             <g pointerEvents="none">
               <rect x={venue.stage.x} y={venue.stage.y} width={venue.stage.w} height={venue.stage.h} rx="16" className="stage-rect" />
               <text x={venue.stage.x + venue.stage.w / 2} y={venue.stage.y + venue.stage.h / 2 + 7} textAnchor="middle" className="stage-label">
-                ✦ Mandap ✦
+                ✦ {venue.stage.label ?? 'Mandap'} ✦
               </text>
             </g>
           )}

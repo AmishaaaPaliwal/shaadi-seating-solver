@@ -41,7 +41,7 @@ export interface Venue {
   tables: Table[];
   heaters: Point[];
   draughts: (Point & { label?: string })[]; // doors, windows
-  stage?: { x: number; y: number; w: number; h: number };
+  stage?: { x: number; y: number; w: number; h: number; label?: string };
 }
 
 export type Rule =

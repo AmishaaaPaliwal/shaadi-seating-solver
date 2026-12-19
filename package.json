@@ -12,6 +12,7 @@
     "sandbox": "ampx sandbox"
   },
   "dependencies": {
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.181.2"
@@ -19,9 +20,12 @@
   "devDependencies": {
     "@aws-amplify/backend": "^1.25.1",
     "@aws-amplify/backend-cli": "^1.10.1",
+    "@aws-sdk/client-dynamodb": "^3.1194.0",
     "@aws-sdk/client-sfn": "^3.1194.0",
+    "@aws-sdk/lib-dynamodb": "^3.1194.0",
     "@types/aws-lambda": "^8.10.165",
     "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",

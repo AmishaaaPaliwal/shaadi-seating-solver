@@ -1,5 +1,6 @@
 import { defineBackend } from '@aws-amplify/backend';
-import { Duration, Stack } from 'aws-cdk-lib';
+import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
 import { FunctionUrlAuthType, HttpMethod } from 'aws-cdk-lib/aws-lambda';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
@@ -48,6 +49,16 @@ const stateMachine = new sfn.StateMachine(stack, 'SeatingWorkflow', {
 stateMachine.grantStartSyncExecution(apiFn);
 backend.planApi.addEnvironment('STATE_MACHINE_ARN', stateMachine.stateMachineArn);
 
+// "Find my table": the published seating, one item per wedding event.
+const directory = new Table(stack, 'GuestDirectory', {
+  partitionKey: { name: 'id', type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  timeToLiveAttribute: 'ttl',
+  removalPolicy: RemovalPolicy.DESTROY,
+});
+directory.grantReadWriteData(apiFn);
+backend.planApi.addEnvironment('DIRECTORY_TABLE', directory.tableName);
+
 const url = apiFn.addFunctionUrl({
   authType: FunctionUrlAuthType.NONE,
   cors: {
@@ -61,5 +72,6 @@ backend.addOutput({
   custom: {
     planApiUrl: url.url,
     stateMachineArn: stateMachine.stateMachineArn,
+    directoryTable: directory.tableName,
   },
 });
