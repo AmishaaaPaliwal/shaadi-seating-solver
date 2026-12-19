@@ -183,6 +183,11 @@ export function AwsPanel({ out, via, note }: { out: PipelineOutput | null; via: 
             <b>The seating solver</b>
             The same TypeScript runs here and as the in-browser fallback.
           </li>
+          <li>
+            <span className="svc">Amazon DynamoDB</span>
+            <b>Find my table and seat changes</b>
+            Stores each published plan for the QR page and the seat changes guests report. Entries expire after 90 days.
+          </li>
         </ol>
       </div>
       {out ? (

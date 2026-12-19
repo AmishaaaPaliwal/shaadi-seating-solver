@@ -4,7 +4,7 @@ Seat 400 guests at a winter wedding: grandparents away from the draught, space f
 
 Built for **WinterHacks 2026** (WeMakeDevs × AWS Builder Center), theme: *Shaadi Seating Solver*.
 
-**Live demo:** _add your amplifyapp.com link here_ · **Video:** _add your YouTube link here_
+**Live demo:** https://shaadi-seating-solver-zsicuu.amplify.app/ · **Video:** _add your YouTube link here_
 
 ## What it does
 
