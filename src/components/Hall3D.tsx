@@ -171,7 +171,7 @@ export default function Hall3D(p: Props) {
       m.position.set(x, 0.6, z);
       return add(m);
     };
-    label('ENTRANCE', 200, 40, X(110), Z(venue.height + 46), { w: 512, h: 96, font: '700 56px Inter, sans-serif', color: '#7a1f3d' });
+    label('ENTRANCE', 200, 40, X(110), Z(venue.height + 46), { w: 512, h: 96, font: '700 56px Inter, sans-serif', color: '#800020' });
 
     // warm and cold patches on the floor
     const heatTex = glowTexture('245,167,66');
@@ -242,7 +242,7 @@ export default function Hall3D(p: Props) {
       const s = venue.stage;
       const cx = X(s.x + s.w / 2);
       const cz = Z(s.y + s.h / 2);
-      const base = new THREE.Mesh(geo(new THREE.BoxGeometry(s.w, 14, s.h)), mat({ color: '#7a1f3d', roughness: 0.6 }));
+      const base = new THREE.Mesh(geo(new THREE.BoxGeometry(s.w, 14, s.h)), mat({ color: '#800020', roughness: 0.6 }));
       base.position.set(cx, 7, cz);
       base.castShadow = base.receiveShadow = true;
       add(base);
@@ -403,7 +403,7 @@ export default function Hall3D(p: Props) {
       setSelected(id) {
         for (const [tid, m] of tableTops) {
           const mm = m.material as THREE.MeshStandardMaterial;
-          mm.emissive.set(tid === id ? '#7a1f3d' : '#000000');
+          mm.emissive.set(tid === id ? '#800020' : '#000000');
           mm.emissiveIntensity = tid === id ? 0.35 : 0;
         }
       },

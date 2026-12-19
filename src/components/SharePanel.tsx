@@ -47,7 +47,7 @@ export function SharePanel({
 
   useEffect(() => {
     if (!published) return setQr(null);
-    QRCode.toDataURL(link, { width: 520, margin: 1, color: { dark: '#2a1520', light: '#ffffff' } }).then(setQr);
+    QRCode.toDataURL(link, { width: 520, margin: 1, color: { dark: '#2a0a14', light: '#ffffff' } }).then(setQr);
   }, [published, link]);
 
   async function publish() {
@@ -62,9 +62,9 @@ export function SharePanel({
     const w = window.open('', '_blank', 'width=700,height=900');
     if (!w) return;
     w.document.write(`<!doctype html><title>Find your table</title>
-<style>body{font-family:Georgia,serif;text-align:center;color:#2a1520;padding:40px}h1{font-size:44px;margin:10px 0}
+<style>body{font-family:Georgia,serif;text-align:center;color:#2a0a14;padding:40px}h1{font-size:44px;margin:10px 0}
 p{font-family:system-ui,sans-serif;font-size:18px;color:#6b5560}img{width:420px;margin:24px auto;display:block}
-.k{letter-spacing:.2em;text-transform:uppercase;font-size:13px;color:#7a1f3d}</style>
+.k{letter-spacing:.2em;text-transform:uppercase;font-size:13px;color:#800020}</style>
 <p class="k">${eventName}</p><h1>Find your table</h1><p>Scan with your phone camera and type your name.</p>
 <img src="${qr}" alt="QR code"><p>${link}</p><script>onload=()=>print()</script>`);
     w.document.close();

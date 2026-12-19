@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { askHelper, findGuests, requestMove, type ChatTurn, type FindResult } from './api';
 import type { Directory, FindMatch } from './directory';
 import { Icon } from './components/Icon';
+import { Logo } from './components/Logo';
 import { shapeOf, tableBox, tableSize } from './components/seating';
 
 /** Guest-facing page opened from the QR code: type your name, see your table and how to get there. */
@@ -39,10 +40,7 @@ export default function FindTable({ id }: { id: string }) {
     <div className="find-page">
       <header className="find-head">
         <div className="find-logo">
-          <svg viewBox="0 0 64 64" aria-hidden>
-            <circle cx="32" cy="32" r="30" fill="#7a1f3d" />
-            <circle cx="32" cy="32" r="11" fill="#f4a024" />
-          </svg>
+          <Logo />
         </div>
         <p className="find-kicker">{res?.event ?? 'Welcome'}</p>
         <h1>{res?.title ?? 'Find your table'}</h1>

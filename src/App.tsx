@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { apiUrl, planSeating, type Via } from './api';
 import { DayOf } from './components/DayOf';
+import { Logo } from './components/Logo';
 import { SeatChanges } from './components/SeatChanges';
 import { ImportGuests } from './components/ImportGuests';
 import { downloadCsv, PrintSheet } from './components/PrintSheet';
@@ -546,7 +547,7 @@ export default function App() {
       {out && <PrintSheet title={TITLE} event={eventName} parties={wedding.parties} tables={venue.tables} assignment={assignment} />}
       <nav className="rail" aria-label="Sections">
         <div className="rail-logo" title="Shaadi Seating Solver">
-          <Logo />
+          <Logo className="logo" />
         </div>
         {rail.map(([id, icon, label, badge]) => (
           <button key={id} className={`rail-btn ${section === id ? 'on' : ''}`} onClick={() => setSection(id)} aria-current={section === id}>
@@ -743,17 +744,3 @@ export default function App() {
   );
 }
 
-function Logo() {
-  return (
-    <svg className="logo" viewBox="0 0 64 64" aria-hidden>
-      <circle cx="32" cy="32" r="30" fill="#7a1f3d" />
-      <circle cx="32" cy="32" r="11" fill="#f4a024" />
-      <g fill="#fde7c4">
-        {Array.from({ length: 8 }).map((_, i) => {
-          const a = (i / 8) * Math.PI * 2;
-          return <circle key={i} cx={32 + Math.cos(a) * 21} cy={32 + Math.sin(a) * 21} r="4.6" />;
-        })}
-      </g>
-    </svg>
-  );
-}
