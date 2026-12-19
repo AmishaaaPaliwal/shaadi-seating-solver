@@ -79,7 +79,7 @@ export function whyHere(
     const from = tables.get(prevAssignment[g.id] ?? '')?.label;
     out.push({
       ok: true,
-      text: `Moved${from ? ` from ${from}` : ''} to make room after a late RSVP: one of the few guests disturbed`,
+      text: `Moved${from ? ` from ${from}` : ''} in the latest change: one of the few guests disturbed`,
     });
   }
   if (party.late) out.push({ ok: true, text: 'Late RSVP: fitted in without reshuffling the hall' });

@@ -915,7 +915,208 @@ button.primary:hover:not(:disabled) {
   stroke-linejoin: round;
 }
 
+/* drag-and-drop */
+.guest {
+  cursor: grab;
+}
+.canvas.dragging .guest {
+  cursor: grabbing;
+}
+.guest.lifted {
+  opacity: 0.25;
+}
+.guest.swap-target circle {
+  stroke: var(--ink);
+  stroke-width: 2.6;
+  stroke-dasharray: 3 2;
+}
+.guest.away circle {
+  fill: #fff;
+  stroke-width: 2;
+}
+.guest.away.g-elder circle {
+  stroke: var(--elder);
+}
+.guest.away.g-wc circle {
+  stroke: var(--wc);
+}
+.guest.away.g-child circle {
+  stroke: var(--child);
+}
+.guest.away.g-adult circle {
+  stroke: var(--adult);
+}
+.guest.away text {
+  fill: var(--muted);
+}
+.table.drop-ok .table-top {
+  fill: #e5f6ec;
+  stroke: var(--good);
+  stroke-width: 3;
+}
+.table.drop-warn .table-top {
+  fill: #fff4df;
+  stroke: var(--marigold);
+  stroke-width: 3;
+}
+.table.drop-bad .table-top {
+  fill: #fde9e7;
+  stroke: var(--bad);
+  stroke-width: 3;
+}
+.table.drop-same .table-top {
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+.ghost circle {
+  fill: var(--maroon);
+  stroke: #fff;
+  stroke-width: 2;
+  opacity: 0.9;
+}
+.ghost.drop-ok circle {
+  fill: var(--good);
+}
+.ghost.drop-warn circle {
+  fill: var(--marigold);
+}
+.ghost.drop-bad circle {
+  fill: var(--bad);
+}
+.drop-tip {
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--muted);
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.drop-tip b {
+  font-size: 13px;
+}
+.drop-tip.level-ok {
+  border-left-color: var(--good);
+}
+.drop-tip.level-warn {
+  border-left-color: var(--marigold);
+}
+.drop-tip.level-bad {
+  border-left-color: var(--bad);
+}
+.drop-tip .ok {
+  color: var(--good);
+}
+.drop-tip .no {
+  color: var(--bad);
+}
+.drop-tip.level-warn .no {
+  color: var(--warn);
+}
+.dot.away-dot {
+  background: #fff;
+  border: 2px solid var(--adult);
+}
+
 /* ---------- panel content ---------- */
+.arrivals {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+}
+.big-num {
+  font-family: var(--serif);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.of {
+  color: var(--ink-2);
+}
+.bar.thick {
+  height: 8px;
+  margin: 8px 0 10px;
+}
+.mini-stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.mini-stats b {
+  font-size: 15px;
+  color: var(--ink);
+}
+.hint {
+  margin-top: 8px;
+}
+.step-card {
+  position: relative;
+  padding-left: 52px;
+}
+.step-card .btn {
+  margin-top: 10px;
+}
+.step-no {
+  position: absolute;
+  left: 16px;
+  top: 15px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--plum);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.dim-card {
+  opacity: 0.6;
+}
+.wait-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.wait-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 13px;
+}
+.checkin {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.checkin li {
+  border-bottom: 1px solid #f3ebe3;
+}
+.checkin label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  cursor: pointer;
+}
+.checkin input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--maroon);
+  flex: none;
+}
 .start-title {
   font-family: var(--serif);
   font-size: 24px !important;

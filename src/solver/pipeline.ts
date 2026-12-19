@@ -1,7 +1,7 @@
 // The three workflow steps. On AWS each one runs as a Lambda task inside a
 // Step Functions state machine; offline the browser runs the same functions.
-import { solve } from './solver';
-import type { PipelineOutput, SolveRequest, SolveResult, TraceStep } from './types';
+import { evaluate, solve } from './solver';
+import type { Assignment, PipelineOutput, SolveRequest, SolveResult, TraceStep } from './types';
 import { computeWarmth, warmthBand } from './warmth';
 
 export interface ValidatedState {
@@ -88,7 +88,10 @@ export function explainStep(state: SolvedState, where: Where): PipelineOutput {
     const families = [...new Set(seated.map((s) => s.p.name))];
     if (families.length) notes.push(`Parties: ${families.join(', ')}`);
     const movedHere = seated.filter((s) => result.moved.includes(s.g.id)).length;
-    if (movedHere) notes.push(`${movedHere} guest${movedHere > 1 ? 's' : ''} moved here to make room`);
+    if (movedHere)
+      notes.push(
+        `${movedHere} guest${movedHere > 1 ? 's' : ''} moved here${result.stats.mode === 'manual' ? ' by hand' : ' to make room'}`,
+      );
     tableNotes[t.id] = notes;
   }
 
@@ -117,4 +120,15 @@ export function runPipeline(request: SolveRequest, where: Where = 'browser'): Pi
   const v = validateStep({ request }, where);
   const s = solveStep(v, where);
   return explainStep(s, where);
+}
+
+/** A hand-edited plan: validate and explain it like any other, in the browser. */
+export function checkManualPlan(request: SolveRequest, assignment: Assignment, previous: Assignment): PipelineOutput {
+  const v = validateStep({ request }, 'browser');
+  const t0 = now();
+  const result = evaluate(v.request, assignment, previous);
+  return explainStep(
+    { ...v, result, trace: [...v.trace, { step: 'Check your move', ms: Math.round(now() - t0), where: 'browser' }] },
+    'browser',
+  );
 }

@@ -23,6 +23,8 @@ const paths: Record<string, string[]> = {
   x: ['M18 6L6 18', 'M6 6l12 12'],
   code: ['M16 18l6-6-6-6', 'M8 6l-6 6 6 6'],
   check: ['M20 6L9 17l-5-5'],
+  door: ['M13 4h3a2 2 0 0 1 2 2v14', 'M2 20h3', 'M13 20h9', 'M10 12v.01', 'M13 4.56v16.16a.5.5 0 0 1-.63.48L5 19V5.02a2 2 0 0 1 1.51-1.94l4-1A2 2 0 0 1 13 4.06z'],
+  cube: ['M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'M3.27 6.96L12 12.01l8.73-5.05', 'M12 22.08V12'],
 };
 
 export function Icon({ name }: { name: keyof typeof paths | string }) {

@@ -97,7 +97,7 @@ export interface SolveResult {
   stats: {
     iterations: number;
     ms: number;
-    mode: 'solve' | 'reseat';
+    mode: 'solve' | 'reseat' | 'manual';
     /** Sampled search progress, for the "how the solver thinks" chart. */
     history?: { i: number; cost: number; best: number; hard: number }[];
     /** Same guests seated naively in RSVP order, for comparison. */

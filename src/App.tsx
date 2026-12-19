@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiUrl, planSeating, type Via } from './api';
+import { DayOf } from './components/DayOf';
+import { checkDrop as checkDropRule } from './components/dragCheck';
 import { FloorPlan } from './components/FloorPlan';
 import { GuestList } from './components/GuestList';
 import { Icon } from './components/Icon';
 import { AddFamily, AwsPanel, GetStarted, Legend, Rules, ScoreCard, ThinkingCard } from './components/Panels';
-import { KHANNA_ID, lateKhannaFamily, sampleWedding, type Wedding } from './data/sample';
+import { KHANNA_ID, lateKhannaFamily, sampleWaitlist, sampleWedding, simulatedArrivals, type Wedding } from './data/sample';
+import { checkManualPlan } from './solver/pipeline';
 import type { Assignment, Party, PipelineOutput, Rule } from './solver/types';
 import { computeWarmth, warmthBand } from './solver/warmth';
 
-type Section = 'plan' | 'guests' | 'rules' | 'aws';
+type Section = 'plan' | 'guests' | 'rules' | 'dayof' | 'aws';
 
 /** Everything undo/redo restores. */
 interface Snap {
@@ -18,9 +21,24 @@ interface Snap {
   via: Via | null;
   note?: string;
   stale: boolean;
+  /** The last solver run (AWS or browser), shown on the AWS panel even after hand edits. */
+  run: PipelineOutput | null;
+  arrived: Record<string, boolean>;
+  waitlist: Party[];
+  released: number;
 }
 
-const fresh = (): Snap => ({ wedding: sampleWedding(), out: null, prev: {}, via: null, stale: false });
+const fresh = (): Snap => ({
+  wedding: sampleWedding(),
+  out: null,
+  prev: {},
+  via: null,
+  stale: false,
+  run: null,
+  arrived: {},
+  waitlist: sampleWaitlist(),
+  released: 0,
+});
 const GITHUB = 'https://github.com/amishaaapaliwal/shaadi-seating-solver';
 
 export default function App() {
@@ -104,6 +122,7 @@ export default function App() {
       const next: Snap = {
         ...base,
         out: res.out,
+        run: res.out,
         prev: base.out?.result.assignment ?? {},
         via: res.via,
         note: res.note,
@@ -133,6 +152,68 @@ export default function App() {
   function removeRule(id: string) {
     commit(snap, { ...snap, wedding: { ...wedding, rules: wedding.rules.filter((r) => r.id !== id) }, stale: true });
   }
+  // ---- drag-and-drop -------------------------------------------------------
+  const dropCtx = useMemo(
+    () => ({
+      guestById: new Map(guests.map((x) => [x.g.id, x])),
+      tables: tableById,
+      assignment,
+      rules: wedding.rules,
+    }),
+    [guests, tableById, assignment, wedding.rules],
+  );
+  const checkDrop = (gid: string, tid: string, swap?: string) => checkDropRule(dropCtx, gid, tid, swap);
+
+  function manualPlan(base: Snap, w: Wedding, next: Assignment): Snap {
+    const req = { mode: 'solve' as const, venue: w.venue, parties: w.parties, rules: w.rules };
+    return { ...base, wedding: w, out: checkManualPlan(req, next, assignment), prev: assignment };
+  }
+  function moveGuest(gid: string, tid: string, swap?: string) {
+    if (!out || busy) return;
+    const next = { ...assignment };
+    const from = next[gid];
+    next[gid] = tid;
+    if (swap) {
+      if (from) next[swap] = from;
+      else delete next[swap];
+    }
+    commit(snap, manualPlan(snap, wedding, next));
+    setSelected(tid);
+  }
+
+  // ---- wedding day ---------------------------------------------------------
+  function toggleArrived(pid: string) {
+    const arrived = { ...snap.arrived };
+    if (arrived[pid]) delete arrived[pid];
+    else arrived[pid] = true;
+    commit(snap, { ...snap, arrived });
+  }
+  function simulateArrivals() {
+    commit(snap, { ...snap, arrived: simulatedArrivals(wedding.parties) });
+  }
+  function releaseNoShows() {
+    const gone = new Set(wedding.parties.filter((x) => !snap.arrived[x.id]).flatMap((x) => x.guests.map((g) => g.id)));
+    const w: Wedding = {
+      ...wedding,
+      parties: wedding.parties.filter((x) => snap.arrived[x.id]),
+      rules: wedding.rules.filter((r) => !gone.has(r.a) && !gone.has(r.b)),
+    };
+    const next = Object.fromEntries(Object.entries(assignment).filter(([gid]) => !gone.has(gid)));
+    commit(snap, { ...manualPlan(snap, w, next), released: snap.released + gone.size });
+  }
+  function seatWaitlist() {
+    const arrived = { ...snap.arrived };
+    for (const x of snap.waitlist) arrived[x.id] = true;
+    const next: Snap = {
+      ...snap,
+      wedding: { ...wedding, parties: [...wedding.parties, ...snap.waitlist] },
+      waitlist: [],
+      arrived,
+    };
+    commit(snap, next);
+    setTimeout(() => run('reseat', next, 'Seating the waitlist with the fewest moves…', null), 600);
+  }
+
   function reset() {
     commit(snap, fresh());
     setSelected(null);
@@ -144,11 +225,17 @@ export default function App() {
   const seats = venue.tables.reduce((s, t) => s + t.seats, 0);
   const hardCount = out?.result.violations.filter((v) => v.hard).length ?? 0;
   const khannaIn = wedding.parties.some((x) => x.id === KHANNA_ID);
+  const dayOn = Object.keys(snap.arrived).length > 0;
+  const away = useMemo(
+    () => (dayOn ? new Set(wedding.parties.filter((x) => !snap.arrived[x.id]).flatMap((x) => x.guests.map((g) => g.id))) : null),
+    [dayOn, wedding.parties, snap.arrived],
+  );
 
   const rail: [Section, string, string, string][] = [
     ['plan', 'plan', 'Plan', hardCount ? String(hardCount) : ''],
     ['guests', 'users', 'Guests', ''],
     ['rules', 'rules', 'Rules', String(wedding.rules.length)],
+    ['dayof', 'door', 'Day-of', snap.waitlist.length && dayOn ? String(snap.waitlist.length) : ''],
     ['aws', 'cloud', 'AWS', ''],
   ];
 
@@ -207,7 +294,7 @@ export default function App() {
                 </div>
               )}
               {out && <AddFamily onAdd={addParty} disabled={!!busy} />}
-              {out && <ThinkingCard out={out} />}
+              {snap.run && <ThinkingCard out={snap.run} />}
             </>
           )}
           {section === 'guests' && (
@@ -238,7 +325,23 @@ export default function App() {
               )}
             </>
           )}
-          {section === 'aws' && <AwsPanel out={out} via={snap.via} note={snap.note} />}
+          {section === 'dayof' && (
+            <DayOf
+              parties={wedding.parties}
+              arrived={snap.arrived}
+              assignment={assignment}
+              seats={seats}
+              waitlist={snap.waitlist}
+              released={snap.released}
+              hasPlan={!!out}
+              busy={!!busy}
+              onToggle={toggleArrived}
+              onSimulate={simulateArrivals}
+              onRelease={releaseNoShows}
+              onSeatWaitlist={seatWaitlist}
+            />
+          )}
+          {section === 'aws' && <AwsPanel out={snap.run} via={snap.via} note={snap.note} />}
         </div>
         <footer className="panel-foot">
           Built for WinterHacks 2026 ·{' '}
@@ -258,6 +361,9 @@ export default function App() {
           highlightGuests={highlight}
           selectedTable={selected}
           onSelectTable={setSelected}
+          onMoveGuest={out && !busy ? moveGuest : undefined}
+          checkDrop={checkDrop}
+          away={away}
         >
           <div className="float toolbar-main" role="toolbar" aria-label="Plan actions">
             <button className="btn primary" disabled={!!busy} onClick={solveAll}>
@@ -360,7 +466,7 @@ export default function App() {
             </div>
           )}
 
-          <Legend />
+          <Legend dayOf={dayOn} />
           {busy && (
             <div className="float toast" role="status">
               <span className="spinner" /> {busy}

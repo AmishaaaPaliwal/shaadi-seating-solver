@@ -80,8 +80,10 @@ export function ScoreCard({ out, stale }: { out: PipelineOutput; stale: boolean 
         <div>
           <p className="score-title">{hard ? `${hard} problem${hard > 1 ? 's' : ''} left to fix` : 'Workable plan'}</p>
           <p className="muted small">
-            {out.result.stats.mode === 'reseat'
-              ? `Late RSVP fitted in · only ${m.moved} guest${m.moved === 1 ? '' : 's'} moved`
+            {out.result.stats.mode === 'manual'
+              ? `Edited by hand · ${m.moved} guest${m.moved === 1 ? '' : 's'} moved · ${m.seated} seated`
+              : out.result.stats.mode === 'reseat'
+              ? `Plan adjusted · only ${m.moved} guest${m.moved === 1 ? '' : 's'} moved`
               : `${m.seated} guests seated in ${out.result.stats.ms} ms`}
           </p>
         </div>
@@ -223,8 +225,9 @@ export function AwsPanel({ out, via, note }: { out: PipelineOutput | null; via: 
   );
 }
 
-export function Legend() {
+export function Legend({ dayOf = false }: { dayOf?: boolean }) {
   const items: [string, string][] = [
+    ...(dayOf ? ([['dot away-dot', 'Not arrived']] as [string, string][]) : []),
     ['dot g-elder', 'Elder'],
     ['dot g-wc', 'Wheelchair'],
     ['dot g-child', 'Child'],

@@ -183,3 +183,41 @@ export function lateKhannaFamily(): Party {
     ],
   };
 }
+
+/** Families on the waitlist, hoping seats free up on the day. */
+export function sampleWaitlist(): Party[] {
+  const fam = (id: string, name: string, side: Party['side'], people: [string, Partial<Party['guests'][number]>?][]): Party => ({
+    id: `wait-${id}`,
+    name: `${name} (waitlist)`,
+    side,
+    late: true,
+    guests: people.map(([n, extra], i) => ({ id: `wait-${id}-${i}`, name: n, ...extra })),
+  });
+  return [
+    fam('bansal', 'Bansal family', 'bride', [
+      ['Nani Sushila Bansal', { elder: true }],
+      ['Vikram Bansal'],
+      ['Neha Bansal'],
+      ['Kiara Bansal', { child: true }],
+    ]),
+    fam('mehta', 'Mehta family', 'groom', [['Dadaji Ramesh Mehta', { elder: true, wheelchair: true }], ['Alok Mehta'], ['Priya Mehta']]),
+    fam('office', "Kapoor's office friends", 'groom', [
+      ['Arjun Rao'],
+      ['Sana Sheikh'],
+      ['Dev Malhotra'],
+      ['Ishita Ghosh'],
+      ['Kabir Sethi'],
+    ]),
+  ];
+}
+
+/** A repeatable "who has arrived" for the demo: about 1 in 9 families is running late. */
+export function simulatedArrivals(parties: Party[]): Record<string, boolean> {
+  const arrived: Record<string, boolean> = {};
+  parties.forEach((p, i) => {
+    let h = 7;
+    for (const c of p.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    if (p.late || p.id.startsWith('p-') || (h + i) % 9 !== 4) arrived[p.id] = true;
+  });
+  return arrived;
+}

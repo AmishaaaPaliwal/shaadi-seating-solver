@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Assignment, Party, Venue } from '../solver/types';
 import { warmthBand } from '../solver/warmth';
+import type { DropVerdict } from './dragCheck';
 import { Icon } from './Icon';
 import {
   assignSeats,
@@ -25,7 +26,21 @@ interface Props {
   highlightGuests: Set<string>;
   selectedTable: string | null;
   onSelectTable: (id: string | null) => void;
+  /** Drag-and-drop: drop a guest at a table (or onto a guest to swap). */
+  onMoveGuest?: (gid: string, tableId: string, swapWith?: string) => void;
+  checkDrop?: (gid: string, tableId: string, swapWith?: string) => DropVerdict;
+  /** Wedding day: guests who haven't arrived yet are drawn hollow. */
+  away?: Set<string> | null;
   children?: ReactNode; // floating toolbars drawn over the canvas
+}
+
+interface GuestDrag {
+  gid: string;
+  x: number;
+  y: number;
+  table: string | null;
+  swap?: string;
+  verdict?: DropVerdict;
 }
 
 interface Layout {
@@ -79,6 +94,12 @@ export function FloorPlan(p: Props) {
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
+  const gdragRef = useRef<{ gid: string; sx: number; sy: number; started: boolean } | null>(null);
+  const [gdrag, setGdrag] = useState<GuestDrag | null>(null);
+  const toHall = (cx: number, cy: number) => {
+    const r = wrapRef.current!.getBoundingClientRect();
+    return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k };
+  };
 
   const fit = useCallback(() => {
     const el = wrapRef.current;
@@ -146,7 +167,7 @@ export function FloorPlan(p: Props) {
   };
 
   // Names are written around the table you hover or select.
-  const labelTableId = hoverTable ?? p.selectedTable;
+  const labelTableId = gdrag?.table ?? hoverTable ?? p.selectedTable;
   const labelTable = labelTableId ? tableById.get(labelTableId) : null;
   const labelGuests = labelTable ? guests.filter((x) => layout.assignment[x.g.id] === labelTable.id) : [];
 
@@ -156,9 +177,51 @@ export function FloorPlan(p: Props) {
       className={`canvas ${dragging ? 'dragging' : ''}`}
       onPointerDown={(e) => {
         if (e.button !== 0 || (e.target as Element).closest('.float')) return;
+        const gEl = (e.target as Element).closest('[data-gid]');
+        if (gEl && p.onMoveGuest) {
+          gdragRef.current = { gid: gEl.getAttribute('data-gid')!, sx: e.clientX, sy: e.clientY, started: false };
+          return;
+        }
         drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
       }}
       onPointerMove={(e) => {
+        const gd = gdragRef.current;
+        if (gd) {
+          if (!gd.started) {
+            if (Math.hypot(e.clientX - gd.sx, e.clientY - gd.sy) < 4) return;
+            gd.started = true;
+            setDragging(true);
+            try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            /* synthetic pointer */
+          }
+          }
+          const h = toHall(e.clientX, e.clientY);
+          let table = null;
+          let bd = Infinity;
+          for (const t of venue.tables) {
+            const dd = Math.hypot(t.x - h.x, t.y - h.y);
+            if (dd < bd) {
+              bd = dd;
+              table = t;
+            }
+          }
+          if (bd > SEAT_RING + SEAT_R + 8) table = null;
+          let swap: string | undefined;
+          if (table) {
+            for (const [id, tid] of Object.entries(layout.assignment)) {
+              if (tid !== table.id || id === gd.gid) continue;
+              const s = layout.seats.get(id);
+              if (s === undefined) continue;
+              const sp = seatXY(table, s);
+              if (Math.hypot(sp.x - h.x, sp.y - h.y) <= SEAT_R + 3) swap = id;
+            }
+          }
+          const verdict = table && p.checkDrop ? p.checkDrop(gd.gid, table.id, swap) : undefined;
+          setGdrag({ gid: gd.gid, x: h.x, y: h.y, table: table?.id ?? null, swap, verdict });
+          return;
+        }
         const d = drag.current;
         if (!d) return;
         const dx = e.clientX - d.x;
@@ -167,11 +230,26 @@ export function FloorPlan(p: Props) {
           if (Math.hypot(dx, dy) < 4) return;
           d.moved = true;
           setDragging(true);
-          e.currentTarget.setPointerCapture(e.pointerId);
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            /* synthetic pointer */
+          }
         }
         setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
       }}
       onPointerUp={() => {
+        const gd = gdragRef.current;
+        if (gd) {
+          gdragRef.current = null;
+          if (gd.started) {
+            suppressClick.current = true;
+            if (gdrag?.table && gdrag.verdict?.level !== 'same' && p.onMoveGuest) p.onMoveGuest(gd.gid, gdrag.table, gdrag.swap);
+          }
+          setGdrag(null);
+          setDragging(false);
+          return;
+        }
         if (drag.current?.moved) suppressClick.current = true;
         drag.current = null;
         setDragging(false);
@@ -270,7 +348,8 @@ export function FloorPlan(p: Props) {
               'table',
               p.selectedTable === t.id && 'selected',
               p.problemTables.has(t.id) && 'problem',
-              hoverTable === t.id && 'hover',
+              hoverTable === t.id && !gdrag && 'hover',
+              gdrag?.table === t.id && gdrag.verdict && `drop-${gdrag.verdict.level}`,
             ]
               .filter(Boolean)
               .join(' ');
@@ -372,13 +451,17 @@ export function FloorPlan(p: Props) {
               p.highlightGuests.has(g.id) && 'found',
               searching && !p.highlightGuests.has(g.id) && 'dim',
               party.late && 'late',
-              hoverParty === party.id && 'family',
+              hoverParty === party.id && !gdrag && 'family',
+              gdrag?.gid === g.id && 'lifted',
+              gdrag?.swap === g.id && 'swap-target',
+              p.away?.has(g.id) && 'away',
             ]
               .filter(Boolean)
               .join(' ');
             return (
               <g
                 key={g.id}
+                data-gid={g.id}
                 className={cls}
                 style={{ transform: `translate(${pos.x}px, ${pos.y}px)`, transitionDelay: `${delay}ms` }}
                 onMouseEnter={() => setHoverParty(party.id)}
@@ -413,8 +496,40 @@ export function FloorPlan(p: Props) {
               })}
             </g>
           )}
+
+          {gdrag && (
+            <g className={`ghost drop-${gdrag.verdict?.level ?? 'none'}`} transform={`translate(${gdrag.x} ${gdrag.y})`} pointerEvents="none">
+              <circle r={SEAT_R + 2} />
+            </g>
+          )}
         </g>
       </svg>
+
+      {gdrag && (
+        <div
+          className={`float drop-tip level-${gdrag.verdict?.level ?? 'none'}`}
+          style={(() => {
+            const sx = view.x + gdrag.x * view.k;
+            const sy = view.y + gdrag.y * view.k;
+            const cw = wrapRef.current?.clientWidth ?? 9999;
+            const ch = wrapRef.current?.clientHeight ?? 9999;
+            return { left: sx + 300 > cw ? sx - 298 : sx + 18, top: sy + 150 > ch ? sy - 140 : sy + 18 };
+          })()}
+        >
+          {gdrag.verdict ? (
+            <>
+              <b>{gdrag.verdict.title}</b>
+              {gdrag.verdict.reasons.slice(0, 4).map((r) => (
+                <span key={r.text} className={r.ok ? 'ok' : 'no'}>
+                  {r.ok ? '✓' : '✕'} {r.text}
+                </span>
+              ))}
+            </>
+          ) : (
+            <b>Drop on a table, or on a guest to swap</b>
+          )}
+        </div>
+      )}
 
       <div className="float zoom" role="group" aria-label="Zoom">
         <button className="icon-btn" onClick={() => zoomCentre(1 / 1.25)} aria-label="Zoom out">

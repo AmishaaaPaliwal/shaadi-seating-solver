@@ -689,3 +689,28 @@ export function solve(req: SolveRequest): SolveResult {
     },
   };
 }
+
+/**
+ * Score a plan someone edited by hand (drag-and-drop) without changing it:
+ * the same checks and metrics as a solve, so the dashboard stays honest.
+ */
+export function evaluate(req: SolveRequest, assignment: Assignment, previous: Assignment = {}): SolveResult {
+  const t0 = now();
+  const venue = computeWarmth(req.venue);
+  const tables = venue.tables;
+  const { state, index } = buildState(req, tables);
+  const tIndex = new Map(tables.map((t, i) => [t.id, i]));
+  for (let g = 0; g < state.G; g++) {
+    const id = state.guests[g].id;
+    const t = tIndex.get(assignment[id] ?? '');
+    if (t !== undefined) state.place(g, t);
+    const p = tIndex.get(previous[id] ?? '');
+    if (p !== undefined) state.prev[g] = p;
+  }
+  const rep = report(req, state, tables, index);
+  return {
+    ...rep,
+    cost: Math.round(state.totalCost() * 10) / 10,
+    stats: { iterations: 0, ms: Math.round(now() - t0), mode: 'manual' },
+  };
+}
