@@ -30,6 +30,8 @@ export interface Table {
   y: number;
   seats: number;
   wheelchairSpaces: number; // chairs removed so a wheelchair can pull up
+  /** round (default), rectangular, or a straight row of chairs */
+  shape?: 'round' | 'rect' | 'row';
   warmth?: number; // 0 (draughty) .. 1 (warmest), computed from heaters & doors
 }
 

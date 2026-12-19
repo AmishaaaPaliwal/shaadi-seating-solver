@@ -4,11 +4,13 @@ import { DayOf } from './components/DayOf';
 import { checkDrop as checkDropRule } from './components/dragCheck';
 import { FloorPlan } from './components/FloorPlan';
 import { GuestList } from './components/GuestList';
+import { AddMenu, EditHint, TableEditor, type AddKind } from './components/LayoutTools';
+import { tableBox } from './components/seating';
 import { Icon } from './components/Icon';
 import { AddFamily, AwsPanel, GetStarted, Legend, Rules, ScoreCard, ThinkingCard } from './components/Panels';
 import { KHANNA_ID, lateKhannaFamily, sampleWaitlist, sampleWedding, simulatedArrivals, type Wedding } from './data/sample';
 import { checkManualPlan } from './solver/pipeline';
-import type { Assignment, Party, PipelineOutput, Rule } from './solver/types';
+import type { Assignment, Party, PipelineOutput, Rule, Table, Venue } from './solver/types';
 import { computeWarmth, warmthBand } from './solver/warmth';
 
 type Section = 'plan' | 'guests' | 'rules' | 'dayof' | 'aws';
@@ -40,6 +42,13 @@ const fresh = (): Snap => ({
   released: 0,
 });
 const Hall3D = lazy(() => import('./components/Hall3D'));
+const hasWebGL = () => {
+  try {
+    return !!document.createElement('canvas').getContext('webgl2');
+  } catch {
+    return false;
+  }
+};
 const GITHUB = 'https://github.com/amishaaapaliwal/shaadi-seating-solver';
 
 export default function App() {
@@ -51,7 +60,8 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [section, setSection] = useState<Section>('plan');
-  const [mode3d, setMode3d] = useState(false);
+  const [mode3d, setMode3d] = useState(hasWebGL);
+  const [editLayout, setEditLayout] = useState(false);
   const { wedding, out, stale } = snap;
 
   const venue = useMemo(() => computeWarmth(wedding.venue), [wedding.venue]);
@@ -216,9 +226,87 @@ export default function App() {
     setTimeout(() => run('reseat', next, 'Seating the waitlist with the fewest moves…', null), 600);
   }
 
+  // ---- layout builder ------------------------------------------------------
+  /** Change the hall. Guests at removed seats go back to the entrance and the plan is re-checked. */
+  function changeVenue(v: Venue) {
+    const w: Wedding = { ...wedding, venue: v };
+    if (!out) {
+      commit(snap, { ...snap, wedding: w });
+      return;
+    }
+    const cap = new Map(v.tables.map((t) => [t.id, t.seats]));
+    const used = new Map<string, number>();
+    const next: Assignment = {};
+    for (const [gid, tid] of Object.entries(assignment)) {
+      const n = used.get(tid) ?? 0;
+      if (!cap.has(tid) || n >= cap.get(tid)!) continue;
+      used.set(tid, n + 1);
+      next[gid] = tid;
+    }
+    commit(snap, { ...manualPlan(snap, w, next), stale: false });
+  }
+  function moveTable(id: string, x: number, y: number) {
+    changeVenue({ ...wedding.venue, tables: wedding.venue.tables.map((t) => (t.id === id ? { ...t, x, y } : t)) });
+    setSelected(id);
+  }
+  function moveHeater(i: number, x: number, y: number) {
+    changeVenue({ ...wedding.venue, heaters: wedding.venue.heaters.map((h, j) => (j === i ? { x, y } : h)) });
+  }
+  function updateTable(t: Table) {
+    const { warmth: _w, ...clean } = t;
+    void _w;
+    changeVenue({ ...wedding.venue, tables: wedding.venue.tables.map((x) => (x.id === t.id ? clean : x)) });
+  }
+  function deleteTable(id: string) {
+    changeVenue({ ...wedding.venue, tables: wedding.venue.tables.filter((t) => t.id !== id) });
+    setSelected(null);
+  }
+  /** Find an empty spot for a new item, scanning from the middle of the hall outwards. */
+  function freeSpot(hw: number, hh: number) {
+    const v = wedding.venue;
+    const boxes = v.tables.map((t) => ({ x: t.x, y: t.y, ...tableBox(t) }));
+    const stage = v.stage;
+    const ok = (x: number, y: number) =>
+      x - hw > 10 &&
+      x + hw < v.width - 10 &&
+      y - hh > 10 &&
+      y + hh < v.height - 30 &&
+      !(stage && x + hw > stage.x - 10 && x - hw < stage.x + stage.w + 10 && y - hh < stage.y + stage.h + 10) &&
+      boxes.every((b) => Math.abs(b.x - x) > b.hw + hw + 8 || Math.abs(b.y - y) > b.hh + hh + 8);
+    const cx = v.width / 2;
+    const cy = v.height / 2;
+    for (let r = 0; r < Math.max(v.width, v.height); r += 10)
+      for (let a = 0; a < 24; a++) {
+        const x = Math.round((cx + Math.cos((a / 24) * Math.PI * 2) * r) / 10) * 10;
+        const y = Math.round((cy + Math.sin((a / 24) * Math.PI * 2) * r) / 10) * 10;
+        if (ok(x, y)) return { x, y };
+      }
+    return { x: cx, y: cy };
+  }
+  function addItem(kind: AddKind) {
+    const v = wedding.venue;
+    if (kind === 'heater') {
+      const p = freeSpot(14, 14);
+      changeVenue({ ...v, heaters: [...v.heaters, p] });
+      return;
+    }
+    const n = Math.max(0, ...v.tables.map((t) => Number(t.id.slice(1)) || 0)) + 1;
+    const seats = kind === 'round' ? 10 : kind === 'rect' ? 8 : 10;
+    const draft: Table = { id: `T${n}`, label: `Table ${n}`, x: 0, y: 0, seats, wheelchairSpaces: 0, shape: kind };
+    const b = tableBox(draft);
+    const p = freeSpot(b.hw, b.hh);
+    changeVenue({ ...v, tables: [...v.tables, { ...draft, ...p }] });
+    setSelected(draft.id);
+  }
+  function startEditLayout() {
+    setEditLayout(true);
+    setMode3d(false);
+  }
+
   function reset() {
     commit(snap, fresh());
     setSelected(null);
+    setEditLayout(false);
     setSection('plan');
   }
 
@@ -263,6 +351,10 @@ export default function App() {
               <Icon name="phone" />
               Late RSVP <span className="btn-note">Khanna +6</span>
             </button>
+            <button className={`btn ${editLayout ? 'on' : ''}`} onClick={() => (editLayout ? setEditLayout(false) : startEditLayout())} disabled={!!busy}>
+              <Icon name="plan" />
+              {editLayout ? 'Done editing' : 'Edit layout'}
+            </button>
             <span className="sep" />
             <button className="icon-btn" onClick={undo} disabled={!!busy || !past.length} title="Undo (⌘Z)" aria-label="Undo">
               <Icon name="undo" />
@@ -280,7 +372,14 @@ export default function App() {
               <button className={!mode3d ? 'on' : ''} onClick={() => setMode3d(false)} aria-pressed={!mode3d}>
                 2D
               </button>
-              <button className={mode3d ? 'on' : ''} onClick={() => setMode3d(true)} aria-pressed={mode3d}>
+              <button
+                className={mode3d ? 'on' : ''}
+                onClick={() => {
+                  setMode3d(true);
+                  setEditLayout(false);
+                }}
+                aria-pressed={mode3d}
+              >
                 <Icon name="cube" /> 3D
               </button>
             </div>
@@ -312,7 +411,18 @@ export default function App() {
             </span>
           </div>
 
-          {sel && (
+          {editLayout && <AddMenu onAdd={addItem} onDone={() => setEditLayout(false)} />}
+          {editLayout && <EditHint />}
+          {sel && editLayout && (
+            <TableEditor
+              table={sel}
+              seated={selGuests.length}
+              onChange={updateTable}
+              onDelete={() => deleteTable(sel.id)}
+              onClose={() => setSelected(null)}
+            />
+          )}
+          {sel && !editLayout && (
             <div className="float inspector">
               <div className="card-head">
                 <h2>
@@ -352,7 +462,7 @@ export default function App() {
             </div>
           )}
 
-          <Legend dayOf={dayOn} />
+          {!editLayout && <Legend dayOf={dayOn} />}
           {busy && (
             <div className="float toast" role="status">
               <span className="spinner" /> {busy}
@@ -498,7 +608,10 @@ export default function App() {
             highlightGuests={highlight}
             selectedTable={selected}
             onSelectTable={setSelected}
-            onMoveGuest={out && !busy ? moveGuest : undefined}
+            onMoveGuest={out && !busy && !editLayout ? moveGuest : undefined}
+            editLayout={editLayout}
+            onMoveTable={moveTable}
+            onMoveHeater={moveHeater}
             checkDrop={checkDrop}
             away={away}
           >

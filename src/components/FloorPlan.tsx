@@ -6,6 +6,10 @@ import { Icon } from './Icon';
 import {
   assignSeats,
   guestKind,
+  inTable,
+  shapeOf,
+  tableBox,
+  tableSize,
   initials,
   LOBBY_H,
   lobbyXY,
@@ -29,6 +33,10 @@ interface Props {
   /** Drag-and-drop: drop a guest at a table (or onto a guest to swap). */
   onMoveGuest?: (gid: string, tableId: string, swapWith?: string) => void;
   checkDrop?: (gid: string, tableId: string, swapWith?: string) => DropVerdict;
+  /** Layout mode: drag tables and heaters instead of guests. */
+  editLayout?: boolean;
+  onMoveTable?: (id: string, x: number, y: number) => void;
+  onMoveHeater?: (index: number, x: number, y: number) => void;
   /** Wedding day: guests who haven't arrived yet are drawn hollow. */
   away?: Set<string> | null;
   children?: ReactNode; // floating toolbars drawn over the canvas
@@ -69,7 +77,23 @@ export function FloorPlan(p: Props) {
     for (const party of p.parties) for (const g of party.guests) m.set(g.id, party);
     return m;
   }, [p.parties]);
-  const tableById = useMemo(() => new Map(venue.tables.map((t) => [t.id, t])), [venue.tables]);
+  // While a table or heater is being dragged, draw it (and its guests) at the pointer.
+  const [itemDrag, setItemDrag] = useState<{ kind: 'table' | 'heater'; id: string; x: number; y: number } | null>(null);
+  const itemRef = useRef<{ kind: 'table' | 'heater'; id: string; sx: number; sy: number; ox: number; oy: number; started: boolean } | null>(
+    null,
+  );
+  const liveTables = useMemo(
+    () =>
+      itemDrag?.kind === 'table'
+        ? venue.tables.map((t) => (t.id === itemDrag.id ? { ...t, x: itemDrag.x, y: itemDrag.y } : t))
+        : venue.tables,
+    [venue.tables, itemDrag],
+  );
+  const liveHeaters = useMemo(
+    () => (itemDrag?.kind === 'heater' ? venue.heaters.map((h, i) => (String(i) === itemDrag.id ? { x: itemDrag.x, y: itemDrag.y } : h)) : venue.heaters),
+    [venue.heaters, itemDrag],
+  );
+  const tableById = useMemo(() => new Map(liveTables.map((t) => [t.id, t])), [liveTables]);
   const tableOrder = useMemo(() => new Map(venue.tables.map((t, i) => [t.id, i])), [venue.tables]);
 
   // Seat positions are derived from the previous layout so people keep their seats.
@@ -101,6 +125,7 @@ export function FloorPlan(p: Props) {
     return { x: (cx - r.left - view.x) / view.k, y: (cy - r.top - view.y) / view.k };
   };
 
+  const editing = !!p.editLayout;
   const fit = useCallback(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -108,9 +133,10 @@ export function FloorPlan(p: Props) {
     const ch = el.clientHeight;
     const top = cw < 1000 ? 130 : 78;
     const bottom = 70;
-    const k = Math.max(0.2, Math.min((cw - 48) / W, (ch - top - bottom) / H));
-    setView({ k, x: (cw - W * k) / 2, y: top + (ch - top - bottom - H * k) / 2 });
-  }, [W, H]);
+    const left = editing ? 110 : 24; // room for the Add toolbox
+    const k = Math.max(0.2, Math.min((cw - left - 24) / W, (ch - top - bottom) / H));
+    setView({ k, x: left + (cw - left - 24 - W * k) / 2, y: top + (ch - top - bottom - H * k) / 2 });
+  }, [W, H, editing]);
 
   useEffect(() => {
     fit();
@@ -174,17 +200,47 @@ export function FloorPlan(p: Props) {
   return (
     <div
       ref={wrapRef}
-      className={`canvas ${dragging ? 'dragging' : ''}`}
+      className={`canvas ${dragging ? 'dragging' : ''} ${p.editLayout ? 'editing' : ''} ${itemDrag ? 'item-dragging' : ''}`}
       onPointerDown={(e) => {
         if (e.button !== 0 || (e.target as Element).closest('.float')) return;
+        if (p.editLayout) {
+          const tEl = (e.target as Element).closest('[data-tid]');
+          const hEl = (e.target as Element).closest('[data-heater]');
+          if (tEl) {
+            const t = tableById.get(tEl.getAttribute('data-tid')!)!;
+            itemRef.current = { kind: 'table', id: t.id, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y, started: false };
+            return;
+          }
+          if (hEl) {
+            const i = Number(hEl.getAttribute('data-heater'));
+            const h = venue.heaters[i];
+            itemRef.current = { kind: 'heater', id: String(i), sx: e.clientX, sy: e.clientY, ox: h.x, oy: h.y, started: false };
+            return;
+          }
+        }
         const gEl = (e.target as Element).closest('[data-gid]');
-        if (gEl && p.onMoveGuest) {
+        if (gEl && p.onMoveGuest && !p.editLayout) {
           gdragRef.current = { gid: gEl.getAttribute('data-gid')!, sx: e.clientX, sy: e.clientY, started: false };
           return;
         }
         drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
       }}
       onPointerMove={(e) => {
+        const it = itemRef.current;
+        if (it) {
+          if (!it.started) {
+            if (Math.hypot(e.clientX - it.sx, e.clientY - it.sy) < 4) return;
+            it.started = true;
+            setDragging(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              /* synthetic pointer */
+            }
+          }
+          setItemDrag({ kind: it.kind, id: it.id, x: it.ox + (e.clientX - it.sx) / view.k, y: it.oy + (e.clientY - it.sy) / view.k });
+          return;
+        }
         const gd = gdragRef.current;
         if (gd) {
           if (!gd.started) {
@@ -200,14 +256,14 @@ export function FloorPlan(p: Props) {
           const h = toHall(e.clientX, e.clientY);
           let table = null;
           let bd = Infinity;
-          for (const t of venue.tables) {
+          for (const t of liveTables) {
+            if (!inTable(t, h.x, h.y, 8)) continue;
             const dd = Math.hypot(t.x - h.x, t.y - h.y);
             if (dd < bd) {
               bd = dd;
               table = t;
             }
           }
-          if (bd > SEAT_RING + SEAT_R + 8) table = null;
           let swap: string | undefined;
           if (table) {
             for (const [id, tid] of Object.entries(layout.assignment)) {
@@ -239,6 +295,21 @@ export function FloorPlan(p: Props) {
         setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
       }}
       onPointerUp={() => {
+        const it = itemRef.current;
+        if (it) {
+          itemRef.current = null;
+          if (it.started && itemDrag) {
+            suppressClick.current = true;
+            const snap = (v: number) => Math.round(v / 10) * 10;
+            const x = clamp(snap(itemDrag.x), 20, W - 20);
+            const y = clamp(snap(itemDrag.y), 20, venue.height - 20);
+            if (it.kind === 'table') p.onMoveTable?.(it.id, x, y);
+            else p.onMoveHeater?.(Number(it.id), x, y);
+          }
+          setItemDrag(null);
+          setDragging(false);
+          return;
+        }
         const gd = gdragRef.current;
         if (gd) {
           gdragRef.current = null;
@@ -292,7 +363,7 @@ export function FloorPlan(p: Props) {
           <rect className="hall" x="0" y="0" width={W} height={venue.height} rx="22" filter="url(#lift)" onClick={() => p.onSelectTable(null)} />
 
           <g clipPath="url(#hallClip)" pointerEvents="none">
-            {venue.heaters.map((h, i) => (
+            {liveHeaters.map((h, i) => (
               <circle key={`hg${i}`} cx={h.x} cy={h.y} r="150" fill="url(#heat)" className="heat-glow" />
             ))}
             {venue.draughts.map((d, i) => (
@@ -309,8 +380,8 @@ export function FloorPlan(p: Props) {
             </g>
           )}
 
-          {venue.heaters.map((h, i) => (
-            <g key={`h${i}`} className="heater-badge" pointerEvents="none">
+          {liveHeaters.map((h, i) => (
+            <g key={`h${i}`} className={`heater-badge ${p.editLayout ? 'movable' : ''}`} data-heater={i} pointerEvents={p.editLayout ? 'all' : 'none'}>
               <circle cx={h.x} cy={h.y} r="13" />
               <text x={h.x} y={h.y + 4.5} textAnchor="middle">
                 🔥
@@ -341,11 +412,17 @@ export function FloorPlan(p: Props) {
           })}
 
           {/* Tables with numbered empty seats */}
-          {venue.tables.map((t) => {
+          {liveTables.map((t) => {
             const band = warmthBand(t.warmth ?? 0.5);
             const n = counts.get(t.id) ?? 0;
+            const shape = shapeOf(t);
+            const size = tableSize(t);
+            const box = tableBox(t);
             const cls = [
               'table',
+              `shape-${shape}`,
+              p.editLayout && 'movable',
+              itemDrag?.id === t.id && 'lifting',
               p.selectedTable === t.id && 'selected',
               p.problemTables.has(t.id) && 'problem',
               hoverTable === t.id && !gdrag && 'hover',
@@ -353,9 +430,13 @@ export function FloorPlan(p: Props) {
             ]
               .filter(Boolean)
               .join(' ');
+            // corner badge position for wheelchair spaces
+            const bx = shape === 'round' ? t.x + TABLE_R - 2 : t.x + box.hw - 2;
+            const by = shape === 'round' ? t.y - TABLE_R + 2 : t.y - (shape === 'row' ? 14 : size.h / 2);
             return (
               <g
                 key={t.id}
+                data-tid={t.id}
                 className={cls}
                 onClick={() => p.onSelectTable(t.id)}
                 onMouseEnter={() => setHoverTable(t.id)}
@@ -365,7 +446,11 @@ export function FloorPlan(p: Props) {
                 aria-label={`${t.label}, ${band}, ${n} of ${t.seats} seats`}
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && p.onSelectTable(t.id)}
               >
-                <circle cx={t.x} cy={t.y} r={SEAT_RING + SEAT_R + 3} className="table-hit" />
+                {shape === 'round' ? (
+                  <circle cx={t.x} cy={t.y} r={SEAT_RING + SEAT_R + 3} className="table-hit" />
+                ) : (
+                  <rect x={t.x - box.hw - 3} y={t.y - box.hh - 3} width={box.hw * 2 + 6} height={box.hh * 2 + 6} rx="8" className="table-hit" />
+                )}
                 {Array.from({ length: t.seats }).map((_, i) => {
                   const s = seatXY(t, i);
                   return (
@@ -379,18 +464,45 @@ export function FloorPlan(p: Props) {
                     </g>
                   );
                 })}
-                <circle cx={t.x} cy={t.y} r={TABLE_R + 3} className={`warm-ring band-${band}`} />
-                <circle cx={t.x} cy={t.y} r={TABLE_R} className="table-top" />
-                <text x={t.x} y={t.y + 2} className="table-num">
-                  {t.id.slice(1)}
-                </text>
-                <text x={t.x} y={t.y + 13} className="table-count">
-                  {n}/{t.seats}
-                </text>
+                {shape === 'round' && (
+                  <>
+                    <circle cx={t.x} cy={t.y} r={TABLE_R + 3} className={`warm-ring band-${band}`} />
+                    <circle cx={t.x} cy={t.y} r={TABLE_R} className="table-top" />
+                    <text x={t.x} y={t.y + 2} className="table-num">
+                      {t.id.slice(1)}
+                    </text>
+                    <text x={t.x} y={t.y + 13} className="table-count">
+                      {n}/{t.seats}
+                    </text>
+                  </>
+                )}
+                {shape === 'rect' && (
+                  <>
+                    <rect x={t.x - size.w / 2 - 3} y={t.y - size.h / 2 - 3} width={size.w + 6} height={size.h + 6} rx="9" className={`warm-ring band-${band}`} />
+                    <rect x={t.x - size.w / 2} y={t.y - size.h / 2} width={size.w} height={size.h} rx="6" className="table-top" />
+                    <text x={t.x - 6} y={t.y + 5} className="table-num" textAnchor="end">
+                      {t.id.slice(1)}
+                    </text>
+                    <text x={t.x + 2} y={t.y + 3} className="table-count" textAnchor="start">
+                      {n}/{t.seats}
+                    </text>
+                  </>
+                )}
+                {shape === 'row' && (
+                  <>
+                    <line x1={t.x - box.hw + 6} x2={t.x + box.hw - 6} y1={t.y + SEAT_R + 5} y2={t.y + SEAT_R + 5} className={`warm-line band-${band}`} />
+                    <text x={t.x - box.hw - 6} y={t.y + 4} className="row-label" textAnchor="end">
+                      Row {t.id.slice(1)}
+                    </text>
+                    <text x={t.x - box.hw - 6} y={t.y + 14} className="table-count" textAnchor="end">
+                      {n}/{t.seats}
+                    </text>
+                  </>
+                )}
                 {t.wheelchairSpaces > 0 && (
                   <g className="wc-badge">
-                    <circle cx={t.x + TABLE_R - 2} cy={t.y - TABLE_R + 2} r="7" />
-                    <text x={t.x + TABLE_R - 2} y={t.y - TABLE_R + 5} textAnchor="middle">
+                    <circle cx={bx} cy={by} r="7" />
+                    <text x={bx} y={by + 3} textAnchor="middle">
                       ♿
                     </text>
                   </g>
@@ -483,13 +595,22 @@ export function FloorPlan(p: Props) {
               {labelGuests.map(({ g }) => {
                 const s = layout.seats.get(g.id);
                 if (s === undefined) return null;
-                const a = seatXY(labelTable, s).angle;
-                const r = SEAT_RING + SEAT_R + 4;
+                const sp = seatXY(labelTable, s);
+                const a = sp.angle;
+                const r = SEAT_R + 4;
                 const c = Math.cos(a);
                 const anchor = c > 0.35 ? 'start' : c < -0.35 ? 'end' : 'middle';
                 const dy = Math.sin(a) > 0.35 ? 9 : Math.sin(a) < -0.35 ? -2 : 3;
+                const tilt = shapeOf(labelTable) !== 'round' ? (Math.sin(a) < 0 ? -40 : 40) : 0;
                 return (
-                  <text key={g.id} x={labelTable.x + c * r} y={labelTable.y + Math.sin(a) * r + dy} textAnchor={anchor} className="name-label">
+                  <text
+                    key={g.id}
+                    x={sp.x + c * r}
+                    y={sp.y + Math.sin(a) * r + dy}
+                    textAnchor={tilt ? 'start' : anchor}
+                    transform={tilt ? `rotate(${tilt} ${sp.x + c * r} ${sp.y + Math.sin(a) * r + dy})` : undefined}
+                    className="name-label"
+                  >
                     {shortName(g.name)}
                   </text>
                 );

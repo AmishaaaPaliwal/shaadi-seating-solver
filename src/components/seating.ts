@@ -8,10 +8,53 @@ export const LOBBY_H = 206; // entrance strip below the hall where unseated gues
 /** seat index per guest, per table: guestId -> seat index */
 export type SeatMap = Map<string, number>;
 
+export const SEAT_GAP = 21; // centre-to-centre spacing of chairs along a straight edge
+export const RECT_H = 34;
+
+export type Shape = NonNullable<Table['shape']>;
+export const shapeOf = (t: Table): Shape => t.shape ?? 'round';
+
+/** Size of the table top (0×0 for a row of chairs). */
+export function tableSize(t: Table) {
+  const shape = shapeOf(t);
+  if (shape === 'rect') return { w: Math.max(2, Math.ceil(t.seats / 2)) * SEAT_GAP + 8, h: RECT_H };
+  if (shape === 'row') return { w: 0, h: 0 };
+  return { w: TABLE_R * 2, h: TABLE_R * 2 };
+}
+
+/** Half extents of the table including its chairs, for hit tests and spacing. */
+export function tableBox(t: Table) {
+  const shape = shapeOf(t);
+  if (shape === 'rect') {
+    const { w, h } = tableSize(t);
+    return { hw: w / 2 + 2, hh: h / 2 + SEAT_R * 2 + 4 };
+  }
+  if (shape === 'row') return { hw: (t.seats * SEAT_GAP) / 2 + 2, hh: SEAT_R + 3 };
+  return { hw: SEAT_RING + SEAT_R, hh: SEAT_RING + SEAT_R };
+}
+
+export function inTable(t: Table, x: number, y: number, pad = 6) {
+  const b = tableBox(t);
+  return Math.abs(x - t.x) <= b.hw + pad && Math.abs(y - t.y) <= b.hh + pad;
+}
+
+/** Where chair i of a table is, and which way it faces out (for name labels). */
 export function seatXY(t: Table, i: number) {
+  const shape = shapeOf(t);
+  if (shape === 'rect') {
+    const top = Math.ceil(t.seats / 2);
+    const { h } = tableSize(t);
+    if (i < top) return { x: t.x + (i - (top - 1) / 2) * SEAT_GAP, y: t.y - h / 2 - SEAT_R - 3, angle: -Math.PI / 2 };
+    const bottom = t.seats - top;
+    const j = i - top;
+    return { x: t.x + (j - (bottom - 1) / 2) * SEAT_GAP, y: t.y + h / 2 + SEAT_R + 3, angle: Math.PI / 2 };
+  }
+  if (shape === 'row') return { x: t.x + (i - (t.seats - 1) / 2) * SEAT_GAP, y: t.y, angle: -Math.PI / 2 };
   const a = (i / t.seats) * Math.PI * 2 - Math.PI / 2;
   return { x: t.x + Math.cos(a) * SEAT_RING, y: t.y + Math.sin(a) * SEAT_RING, angle: a };
 }
+
+export const SEAT_LIMITS: Record<Shape, [number, number]> = { round: [4, 12], rect: [4, 16], row: [2, 20] };
 
 /** Where a guest waits before being seated: a grid in the lobby below the hall. */
 export function lobbyXY(venue: Venue, i: number, total: number) {

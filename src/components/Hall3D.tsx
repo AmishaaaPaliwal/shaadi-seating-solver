@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Assignment, Party, Venue } from '../solver/types';
 import { warmthBand } from '../solver/warmth';
 import { Icon } from './Icon';
-import { assignSeats, guestKind, LOBBY_H, lobbyXY, seatXY, type SeatMap } from './seating';
+import { assignSeats, guestKind, LOBBY_H, lobbyXY, seatXY, shapeOf, tableBox, tableSize, type SeatMap } from './seating';
 
 interface Props {
   venue: Venue; // with warmth
@@ -113,7 +113,7 @@ export default function Hall3D(p: Props) {
     controls.maxDistance = 2400;
     const home = () => {
       // pull back on narrow screens so the whole hall fits
-      const f = Math.max(1, 1.1 / Math.max(0.5, el.clientWidth / el.clientHeight));
+      const f = Math.max(1, 1.25 / Math.max(0.5, (el.clientWidth || 1) / (el.clientHeight || 1)));
       camera.position.set(0, 760 * f, 1000 * f);
       controls.target.set(0, 0, 60);
       controls.update();
@@ -284,18 +284,49 @@ export default function Hall3D(p: Props) {
     for (const t of venue.tables) {
       const tx = X(t.x);
       const tz = Z(t.y);
-      const top2 = new THREE.Mesh(geo(new THREE.CylinderGeometry(27, 27, 3, 40)), topMat.clone());
+      const shape = shapeOf(t);
+      const size = tableSize(t);
+      const box = tableBox(t);
+      // a chair row has no table: an invisible slab still lets you click it
+      const top2 = new THREE.Mesh(
+        geo(
+          shape === 'round'
+            ? new THREE.CylinderGeometry(27, 27, 3, 40)
+            : shape === 'rect'
+              ? new THREE.BoxGeometry(size.w, 3, size.h)
+              : new THREE.BoxGeometry(box.hw * 2, 2, box.hh * 2),
+        ),
+        topMat.clone(),
+      );
       disposables.push(top2.material as THREE.Material);
-      top2.position.set(tx, 28, tz);
+      if (shape === 'row') {
+        (top2.material as THREE.MeshStandardMaterial).transparent = true;
+        (top2.material as THREE.MeshStandardMaterial).opacity = 0;
+      }
+      top2.position.set(tx, shape === 'row' ? 15 : 28, tz);
       top2.castShadow = top2.receiveShadow = true;
       top2.userData.tableId = t.id;
       tableTops.set(t.id, top2);
       add(top2);
-      const leg = new THREE.Mesh(geo(new THREE.CylinderGeometry(3, 6, 27, 10)), legMat);
-      leg.position.set(tx, 13.5, tz);
-      add(leg);
+      if (shape !== 'row') {
+        const legGeo = geo(new THREE.CylinderGeometry(3, 6, 27, 10));
+        const legXs = shape === 'rect' ? [-size.w / 2 + 8, size.w / 2 - 8] : [0];
+        for (const lx of legXs) {
+          const leg = new THREE.Mesh(legGeo, legMat);
+          leg.position.set(tx + lx, 13.5, tz);
+          add(leg);
+        }
+      }
       const band = warmthBand(t.warmth ?? 0.5);
-      if (BAND_COLOR[band]) {
+      if (BAND_COLOR[band] && shape !== 'round') {
+        const edge = new THREE.Mesh(
+          geo(shape === 'rect' ? new THREE.BoxGeometry(size.w + 4, 2, size.h + 4) : new THREE.BoxGeometry(box.hw * 2, 1.5, 4)),
+          mat({ color: BAND_COLOR[band], roughness: 0.4 }),
+        );
+        edge.position.set(tx, shape === 'rect' ? 27.5 : 1, shape === 'rect' ? tz : tz + Z(8 + 6) - Z(0));
+        add(edge);
+      }
+      if (BAND_COLOR[band] && shape === 'round') {
         const ring = new THREE.Mesh(geo(new THREE.TorusGeometry(27.5, 1.6, 8, 48)), mat({ color: BAND_COLOR[band], roughness: 0.4 }));
         ring.rotation.x = Math.PI / 2;
         ring.position.set(tx, 29.6, tz);
@@ -305,14 +336,15 @@ export default function Hall3D(p: Props) {
       disposables.push(tex);
       const num = new THREE.Mesh(geo(new THREE.PlaneGeometry(26, 26)), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
       num.rotation.x = -Math.PI / 2;
-      num.position.set(tx, 29.7, tz);
+      if (shape === 'row') num.position.set(X(t.x - box.hw - 14), 1.5, tz);
+      else num.position.set(tx, 29.7, tz);
       add(num);
       if (t.wheelchairSpaces > 0) {
         const wtex = textTexture('♿', { font: '64px sans-serif', color: '#fff', bg: '#3567d6', w: 128, h: 128 });
         disposables.push(wtex);
         const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: wtex }));
         badge.scale.set(14, 14, 1);
-        badge.position.set(tx + 20, 48, tz - 20);
+        badge.position.set(shape === 'round' ? tx + 20 : X(t.x + box.hw), 48, shape === 'round' ? tz - 20 : tz - 12);
         add(badge);
       }
       for (let i = 0; i < t.seats; i++) {
@@ -439,10 +471,15 @@ export default function Hall3D(p: Props) {
     };
     tick();
 
+    // Re-frame the hall when the canvas size settles, until the user moves the camera themselves.
+    let userMoved = false;
+    controls.addEventListener('start', () => (userMoved = true));
     const ro = new ResizeObserver(() => {
+      if (!el.clientWidth || !el.clientHeight) return;
       renderer.setSize(el.clientWidth, el.clientHeight);
       camera.aspect = el.clientWidth / el.clientHeight;
       camera.updateProjectionMatrix();
+      if (!userMoved) home();
     });
     ro.observe(el);
 
