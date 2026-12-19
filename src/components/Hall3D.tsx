@@ -17,6 +17,30 @@ interface Props {
   children?: ReactNode;
 }
 
+/** Where a guest is heading, which way they face once there, and who they belong with. */
+interface Target {
+  x: number;
+  z: number;
+  /** direction to face when settled (towards the table, or the stage) */
+  fx: number;
+  fz: number;
+  delay: number;
+  color: THREE.Color;
+  scale: number;
+  seated: boolean;
+  elder: boolean;
+  family: string;
+  table: string | null;
+}
+
+const SKIN = ['#f1d2b6', '#e6bf9c', '#d6a77f', '#c38e65', '#a8744f'].map((c) => new THREE.Color(c));
+const HAIR = { dark: new THREE.Color('#2b1d17'), brown: new THREE.Color('#4a3020'), grey: new THREE.Color('#cfc8c2') };
+const hash = (str: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+
 const KIND_COLOR: Record<string, string> = { elder: '#e07b26', wc: '#3567d6', child: '#2e9b62', adult: '#9a7f8b' };
 const BAND_COLOR: Record<string, string> = { warm: '#f0a63a', draughty: '#6aa6e0' };
 
@@ -78,7 +102,7 @@ export default function Hall3D(p: Props) {
 
   // Everything three.js lives in refs: the scene is built once, then updated.
   const api = useRef<{
-    setGuests: (targets: { x: number; z: number; delay: number; color: THREE.Color; scale: number }[], names: string[], ids: string[]) => void;
+    setGuests: (targets: Target[], names: string[], ids: string[]) => void;
     setSelected: (id: string | null) => void;
     resetCamera: () => void;
   } | null>(null);
@@ -238,6 +262,8 @@ export default function Hall3D(p: Props) {
     }
 
     // mandap: platform, four pillars and a canopy
+    let couple: THREE.Group | null = null;
+    let petals: THREE.Points | null = null;
     if (venue.stage) {
       const s = venue.stage;
       const cx = X(s.x + s.w / 2);
@@ -258,16 +284,103 @@ export default function Hall3D(p: Props) {
         pillar.castShadow = true;
         add(pillar);
       }
-      const canopy = new THREE.Mesh(geo(new THREE.BoxGeometry(s.w - 10, 6, s.h - 4)), mat({ color: '#f6c35b', roughness: 0.5, emissive: '#5a2a00', emissiveIntensity: 0.15 }));
+      const canopy = new THREE.Mesh(geo(new THREE.BoxGeometry(s.w - 10, 6, s.h - 4)), mat({ color: '#f6c35b', roughness: 0.5, emissive: '#5a2a00', emissiveIntensity: 0.15, transparent: true, opacity: 0.38, depthWrite: false }));
       canopy.position.set(cx, 106, cz);
-      canopy.castShadow = true;
+      canopy.castShadow = false;
       add(canopy);
-      const tex = textTexture(`✦ ${venue.stage.label ?? 'Mandap'} ✦`, { w: 512, h: 128, font: '500 64px Fraunces, Georgia, serif', color: '#fff' });
+      // the sign floats above the canopy so it never hides the couple
+      const tex = textTexture(`✦ ${venue.stage.label ?? 'Mandap'} ✦`, { w: 512, h: 128, font: '500 64px Fraunces, Georgia, serif', color: '#800020', bg: 'rgba(255,248,236,0.92)' });
       disposables.push(tex);
-      const sign = new THREE.Mesh(geo(new THREE.PlaneGeometry(180, 45)), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-      sign.rotation.x = -Math.PI / 2;
-      sign.position.set(cx, 14.6, cz);
+      const signMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      disposables.push(signMat);
+      const sign = new THREE.Sprite(signMat);
+      sign.scale.set(150, 37, 1);
+      sign.position.set(cx, 136, cz);
       add(sign);
+
+      // the bride and groom on two gold thrones, facing the guests
+      couple = new THREE.Group();
+      couple.position.set(cx, 14, cz - s.h * 0.08);
+      const throneMat = mat({ color: '#d9a441', roughness: 0.35, metalness: 0.55 });
+      const cushion = mat({ color: '#a0122e', roughness: 0.6 });
+      const skin = mat({ color: '#e6bf9c', roughness: 0.7 });
+      const person = (side: number, bride: boolean) => {
+        const g = new THREE.Group();
+        g.position.x = side * 17;
+        const seat = new THREE.Mesh(geo(new THREE.BoxGeometry(24, 8, 20)), cushion);
+        seat.position.y = 4;
+        const back = new THREE.Mesh(geo(new THREE.BoxGeometry(26, 34, 4)), throneMat);
+        back.position.set(0, 21, -11);
+        const crest = new THREE.Mesh(geo(new THREE.SphereGeometry(7, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2)), throneMat);
+        crest.position.set(0, 38, -11);
+        crest.scale.set(1.4, 1, 0.5);
+        g.add(seat, back, crest);
+        const body = new THREE.Mesh(
+          geo(bride ? new THREE.CylinderGeometry(4.5, 11, 24, 18) : new THREE.CylinderGeometry(5.2, 7.2, 24, 16)),
+          mat(bride ? { color: '#c8102e', roughness: 0.45, emissive: '#3a0008', emissiveIntensity: 0.25 } : { color: '#f3e2bd', roughness: 0.5, metalness: 0.1 }),
+        );
+        body.position.y = 18;
+        const head = new THREE.Mesh(geo(new THREE.SphereGeometry(5.4, 16, 12)), skin);
+        head.position.y = 35.5;
+        g.add(body, head);
+        if (bride) {
+          // dupatta over the head, with a gold border
+          const dupatta = new THREE.Mesh(geo(new THREE.SphereGeometry(6.4, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.62)), mat({ color: '#d4183a', roughness: 0.5, side: THREE.DoubleSide }));
+          dupatta.position.y = 35.8;
+          dupatta.rotation.x = -0.45;
+          const border = new THREE.Mesh(geo(new THREE.TorusGeometry(5.6, 0.55, 6, 28)), mat({ color: '#f2c14e', metalness: 0.6, roughness: 0.3 }));
+          border.position.set(0, 33.2, 2.4);
+          border.rotation.x = -0.45 - Math.PI / 2 + 0.25;
+          g.add(dupatta, border);
+        } else {
+          // safa (turban) with a little kalgi plume
+          const safa = new THREE.Mesh(geo(new THREE.SphereGeometry(6.2, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)), mat({ color: '#e8731a', roughness: 0.55 }));
+          safa.position.y = 36.4;
+          safa.scale.set(1, 0.95, 1);
+          const kalgi = new THREE.Mesh(geo(new THREE.ConeGeometry(1.3, 7, 8)), mat({ color: '#f6e7b0', emissive: '#6a4a00', emissiveIntensity: 0.3 }));
+          kalgi.position.set(0, 43, 1.5);
+          kalgi.rotation.x = 0.25;
+          const sash = new THREE.Mesh(geo(new THREE.TorusGeometry(6.6, 0.8, 6, 24)), mat({ color: '#c8102e', roughness: 0.5 }));
+          sash.position.y = 25;
+          sash.rotation.x = Math.PI / 2;
+          g.add(safa, kalgi, sash);
+        }
+        g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+        g.userData.body = body;
+        return g;
+      };
+      const groom = person(-1, false);
+      const bride = person(1, true);
+      couple.add(groom, bride);
+      couple.scale.setScalar(1.6);
+      couple.userData.people = [groom, bride];
+      add(couple);
+      const ctex = textTexture('Bride & Groom', { w: 512, h: 112, font: 'italic 500 54px Fraunces, Georgia, serif', color: '#fff', bg: 'rgba(128,0,32,0.88)' });
+      disposables.push(ctex);
+      const cMat = new THREE.SpriteMaterial({ map: ctex, transparent: true });
+      disposables.push(cMat);
+      const cLabel = new THREE.Sprite(cMat);
+      cLabel.scale.set(96, 21, 1);
+      cLabel.position.set(cx, 94, cz - s.h * 0.08 + 10);
+      add(cLabel);
+
+      // marigold petals drifting down over the mandap
+      const N = 70;
+      const pg = geo(new THREE.BufferGeometry());
+      const pts = new Float32Array(N * 3);
+      const seeds: number[] = [];
+      for (let i = 0; i < N; i++) {
+        pts[i * 3] = cx + (Math.random() - 0.5) * s.w;
+        pts[i * 3 + 1] = 14 + Math.random() * 90;
+        pts[i * 3 + 2] = cz + (Math.random() - 0.5) * s.h;
+        seeds.push(Math.random() * 10);
+      }
+      pg.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+      const pm = new THREE.PointsMaterial({ color: '#f29a1d', size: 4.2, sizeAttenuation: true });
+      disposables.push(pm);
+      petals = new THREE.Points(pg, pm);
+      petals.userData = { seeds, cx, cz, w: s.w, h: s.h };
+      add(petals);
     }
 
     // tables, warmth rings, numbers and chairs
@@ -360,47 +473,80 @@ export default function Hall3D(p: Props) {
     const bodyGeo = geo(new THREE.CylinderGeometry(4.6, 6.6, 20, 12));
     const headGeo = geo(new THREE.SphereGeometry(5.2, 14, 10));
     const bodies = new THREE.InstancedMesh(bodyGeo, mat({ roughness: 0.65 }), MAX);
-    const heads = new THREE.InstancedMesh(headGeo, mat({ color: '#f1d2b6', roughness: 0.7 }), MAX);
-    bodies.castShadow = heads.castShadow = true;
-    bodies.count = heads.count = 0;
-    bodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const heads = new THREE.InstancedMesh(headGeo, mat({ color: '#ffffff', roughness: 0.7 }), MAX);
+    // hair: a cap tilted towards the back of the head, so you can see which way each guest faces
+    const hairGeo = geo(new THREE.SphereGeometry(5.7, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5));
+    const hair = new THREE.InstancedMesh(hairGeo, mat({ color: '#ffffff', roughness: 0.8 }), MAX);
+    bodies.castShadow = heads.castShadow = hair.castShadow = true;
+    bodies.count = heads.count = hair.count = 0;
+    for (const m of [bodies, heads, hair]) m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     add(bodies);
     add(heads);
+    add(hair);
 
-    let pos: { x: number; z: number }[] = [];
-    let posById = new Map<string, { x: number; z: number }>();
-    let targets: { x: number; z: number; delay: number; color: THREE.Color; scale: number }[] = [];
+    interface Walker {
+      x: number;
+      z: number;
+      yaw: number;
+      arrivedAt: number;
+      moving: boolean;
+    }
+    let pos: Walker[] = [];
+    let posById = new Map<string, Walker>();
+    let targets: Target[] = [];
     let names: string[] = [];
     let changedAt = performance.now();
+    let hoverFamily: string | null = null;
+    let selTable: string | null = null;
+    let selAt = 0;
     const scaleV = new THREE.Vector3();
     const q = new THREE.Quaternion();
+    const qHair = new THREE.Quaternion();
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
     const v = new THREE.Vector3();
 
-    const place = (i: number, x: number, z: number, s: number, hop: number) => {
-      v.set(x, 24 * s + hop, z);
-      scaleV.set(s, s, s);
+    const place = (i: number, x: number, z: number, s: number, lift: number, yaw: number, lean: number, sy: number) => {
+      euler.set(lean, yaw, 0);
+      q.setFromEuler(euler);
+      v.set(x, (24 * sy - 2) * s + lift, z);
+      scaleV.set(s * (2 - sy), s * sy, s * (2 - sy));
       m4.compose(v, q, scaleV);
       bodies.setMatrixAt(i, m4);
-      v.set(x, 41 * s + hop, z);
+      // the head follows the lean of the body
+      const hx = x + Math.sin(yaw) * Math.sin(lean) * 17 * s;
+      const hz = z + Math.cos(yaw) * Math.sin(lean) * 17 * s;
+      const hy = (41 * sy - 4) * s + lift;
+      scaleV.set(s, s, s);
+      v.set(hx, hy, hz);
       m4.compose(v, q, scaleV);
       heads.setMatrixAt(i, m4);
+      euler.set(lean - 0.7, yaw, 0);
+      qHair.setFromEuler(euler);
+      v.set(hx, hy + 0.6 * s, hz);
+      m4.compose(v, qHair, scaleV);
+      hair.setMatrixAt(i, m4);
     };
 
     api.current = {
       setGuests(next, nextNames, ids) {
-        pos = next.map((t, i) => posById.get(ids[i]) ?? { x: t.x, z: t.z });
+        pos = next.map((t, i) => posById.get(ids[i]) ?? { x: t.x, z: t.z, yaw: Math.atan2(t.fx, t.fz), arrivedAt: -1e9, moving: false });
         posById = new Map(ids.map((id, i) => [id, pos[i]]));
         targets = next;
         names = nextNames;
         changedAt = performance.now();
-        bodies.count = heads.count = Math.min(next.length, MAX);
+        bodies.count = heads.count = hair.count = Math.min(next.length, MAX);
         next.forEach((t, i) => {
-          if (i < MAX) bodies.setColorAt(i, t.color);
+          if (i >= MAX) return;
+          const h = hash(ids[i]);
+          bodies.setColorAt(i, t.color);
+          heads.setColorAt(i, SKIN[h % SKIN.length]);
+          hair.setColorAt(i, t.elder ? HAIR.grey : h % 3 === 0 ? HAIR.brown : HAIR.dark);
         });
-        if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+        for (const m of [bodies, heads, hair]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
       },
       setSelected(id) {
+        selTable = id;
+        selAt = performance.now();
         for (const [tid, m] of tableTops) {
           const mm = m.material as THREE.MeshStandardMaterial;
           mm.emissive.set(tid === id ? '#800020' : '#000000');
@@ -433,15 +579,24 @@ export default function Hall3D(p: Props) {
       if (t - lastHover < 50) return;
       lastHover = t;
       const r = toNdc(e);
-      const hit = ray.intersectObjects([bodies, heads])[0];
-      if (hit && hit.instanceId !== undefined && names[hit.instanceId])
+      const hit = ray.intersectObjects([bodies, heads, hair])[0];
+      if (hit && hit.instanceId !== undefined && names[hit.instanceId]) {
+        hoverFamily = targets[hit.instanceId]?.family ?? null;
+        renderer.domElement.style.cursor = 'pointer';
         setHoverName({ text: names[hit.instanceId], x: e.clientX - r.left, y: e.clientY - r.top });
-      else setHoverName(null);
+      } else {
+        hoverFamily = null;
+        renderer.domElement.style.cursor = '';
+        setHoverName(null);
+      }
     };
     renderer.domElement.addEventListener('pointerdown', onDown);
     renderer.domElement.addEventListener('pointerup', onUp);
     renderer.domElement.addEventListener('pointermove', onMove);
-    renderer.domElement.addEventListener('pointerleave', () => setHoverName(null));
+    renderer.domElement.addEventListener('pointerleave', () => {
+      hoverFamily = null;
+      setHoverName(null);
+    });
 
     // render loop: guests walk towards their targets, with a little hop while walking
     let raf = 0;
@@ -451,20 +606,77 @@ export default function Hall3D(p: Props) {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const since = now - changedAt;
+      const selFresh = now - selAt < 1400;
       for (let i = 0; i < targets.length && i < MAX; i++) {
         const tg = targets[i];
         const ps = pos[i];
-        if (since >= tg.delay) {
-          const k = 1 - Math.exp(-dt * 3.2);
-          ps.x += (tg.x - ps.x) * k;
-          ps.z += (tg.z - ps.z) * k;
+        let dx = tg.x - ps.x;
+        let dz = tg.z - ps.z;
+        let dist = Math.hypot(dx, dz);
+        // walk at a steady pace, slowing for the last few steps
+        if (since >= tg.delay && dist > 0.4) {
+          const step = Math.min(dist, Math.max(150 * dt * Math.min(1, dist / 30 + 0.25), dist * (1 - Math.exp(-dt * 2))));
+          ps.x += (dx / dist) * step;
+          ps.z += (dz / dist) * step;
+          dx = tg.x - ps.x;
+          dz = tg.z - ps.z;
+          dist = Math.hypot(dx, dz);
         }
-        const dist = Math.hypot(tg.x - ps.x, tg.z - ps.z);
-        const hop = dist > 2 ? Math.abs(Math.sin(now / 90 + i)) * 4 : 0;
-        place(i, ps.x, ps.z, tg.scale, hop);
+        const walking = since >= tg.delay && dist > 1.5;
+        if (ps.moving && !walking) ps.arrivedAt = now;
+        ps.moving = walking;
+        // turn to face where you are going, then towards your table
+        const want = walking ? Math.atan2(dx, dz) : Math.atan2(tg.fx, tg.fz);
+        let turn = want - ps.yaw;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        ps.yaw += turn * (1 - Math.exp(-dt * 9));
+
+        let lift = 0;
+        let lean = 0;
+        let sy = 1;
+        const phase = i * 1.7;
+        if (walking) {
+          lift = Math.abs(Math.sin(now / 85 + phase)) * 3.2;
+          lean = 0.16;
+        } else {
+          // settle into the chair with a little squash, then breathe and chat
+          const t = now - ps.arrivedAt;
+          if (t < 380) sy = 1 - 0.16 * Math.sin((t / 380) * Math.PI);
+          if (tg.seated) lift = -3.5;
+          sy *= 1 + 0.018 * Math.sin(now / 650 + phase);
+          lean = tg.seated ? 0.06 + 0.05 * Math.max(0, Math.sin(now / 1900 + phase * 3)) : 0;
+        }
+        // hover a guest: their whole family waves; pick a table: everyone there bobs once
+        if (hoverFamily && tg.family === hoverFamily) lift += Math.abs(Math.sin(now / 130 + phase)) * 7 + 2;
+        else if (selFresh && tg.table && tg.table === selTable) lift += Math.abs(Math.sin((now - selAt) / 110 + i * 0.4)) * 5 * (1 - (now - selAt) / 1400);
+        place(i, ps.x, ps.z, tg.scale, lift, ps.yaw, lean, sy);
       }
       bodies.instanceMatrix.needsUpdate = true;
       heads.instanceMatrix.needsUpdate = true;
+      hair.instanceMatrix.needsUpdate = true;
+
+      // the couple sway gently; petals drift down and loop
+      if (couple) {
+        const ppl = couple.userData.people as THREE.Group[];
+        ppl.forEach((g, k) => {
+          g.rotation.z = Math.sin(now / 900 + k * 1.3) * 0.03;
+          g.position.y = Math.abs(Math.sin(now / 1400 + k)) * 0.8;
+        });
+      }
+      if (petals) {
+        const arr = (petals.geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
+        const { seeds, cx, cz, w, h } = petals.userData as { seeds: number[]; cx: number; cz: number; w: number; h: number };
+        for (let k = 0; k < seeds.length; k++) {
+          arr[k * 3 + 1] -= dt * (14 + (seeds[k] % 3) * 5);
+          arr[k * 3] += Math.sin(now / 600 + seeds[k]) * dt * 8;
+          if (arr[k * 3 + 1] < 15) {
+            arr[k * 3] = cx + (Math.random() - 0.5) * w * 0.9;
+            arr[k * 3 + 1] = 100 + Math.random() * 10;
+            arr[k * 3 + 2] = cz + (Math.random() - 0.5) * h * 0.9;
+          }
+        }
+        petals.geometry.getAttribute('position').needsUpdate = true;
+      }
       controls.update();
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);
@@ -490,6 +702,7 @@ export default function Hall3D(p: Props) {
       for (const d of disposables) d.dispose();
       bodies.dispose();
       heads.dispose();
+      hair.dispose();
       chairs.dispose();
       renderer.dispose();
       renderer.domElement.remove();
@@ -516,7 +729,26 @@ export default function Hall3D(p: Props) {
       const delay = !seated ? 0 : p.moved.has(g.id) ? 150 : was ? 0 : firstFill ? 80 + tt!.i * 22 + (s ?? 0) * 6 : 1100;
       const color = new THREE.Color(KIND_COLOR[guestKind(g)]);
       if (p.away?.has(g.id)) color.lerp(white, 0.7);
-      return { x: xy.x - venue.width / 2, z: xy.y - (venue.height + LOBBY_H) / 2, delay, color, scale: g.child ? 0.78 : 1 };
+      // face the middle of the table; chair rows and the lobby face the stage
+      let fx = 0;
+      let fz = -1;
+      if (tt && shapeOf(tt.t) !== 'row') {
+        fx = tt.t.x - xy.x;
+        fz = tt.t.y - xy.y;
+      }
+      return {
+        x: xy.x - venue.width / 2,
+        z: xy.y - (venue.height + LOBBY_H) / 2,
+        fx,
+        fz,
+        delay,
+        color,
+        scale: g.child ? 0.78 : 1,
+        seated,
+        elder: !!g.elder,
+        family: partyOf.get(g.id)?.id ?? g.id,
+        table: tt ? tt.t.id : null,
+      };
     });
     api.current?.setGuests(
       targets,

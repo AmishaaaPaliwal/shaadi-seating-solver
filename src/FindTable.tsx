@@ -1,3 +1,4 @@
+import { Couple } from './components/Couple';
 import { useEffect, useRef, useState } from 'react';
 import { askHelper, findGuests, requestMove, type ChatTurn, type FindResult } from './api';
 import type { Directory, FindMatch } from './directory';
@@ -118,9 +119,7 @@ function MiniMap({ venue, tableId }: { venue: Directory['venue']; tableId: strin
       {venue.stage && (
         <>
           <rect x={venue.stage.x} y={venue.stage.y} width={venue.stage.w} height={venue.stage.h} rx="14" className="fm-stage" />
-          <text x={venue.stage.x + venue.stage.w / 2} y={venue.stage.y + venue.stage.h / 2 + 9} className="fm-stage-t">
-            {venue.stage.label ?? 'Mandap'}
-          </text>
+          <Couple cx={venue.stage.x + venue.stage.w / 2} cy={venue.stage.y + venue.stage.h / 2 - 2} s={Math.min(1.1, (venue.stage.h - 6) / 50)} labels={false} />
         </>
       )}
       {venue.tables.map((x) => {

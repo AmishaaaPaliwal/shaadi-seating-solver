@@ -2828,3 +2828,12 @@ p.sc-why.bad {
 .dayof-intro p {
   margin: 0;
 }
+.stage-label.small {
+  font-size: 15px;
+}
+.couple-t {
+  fill: #fff;
+  font: 600 10px var(--sans, Inter, sans-serif);
+  text-anchor: middle;
+  letter-spacing: 0.04em;
+}

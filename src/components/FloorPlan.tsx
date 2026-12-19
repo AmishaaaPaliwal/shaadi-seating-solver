@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Assignment, Party, Venue } from '../solver/types';
 import { warmthBand } from '../solver/warmth';
 import type { DropVerdict } from './dragCheck';
+import { Couple } from './Couple';
 import { Icon } from './Icon';
 import {
   assignSeats,
@@ -374,9 +375,10 @@ export function FloorPlan(p: Props) {
           {venue.stage && (
             <g pointerEvents="none">
               <rect x={venue.stage.x} y={venue.stage.y} width={venue.stage.w} height={venue.stage.h} rx="16" className="stage-rect" />
-              <text x={venue.stage.x + venue.stage.w / 2} y={venue.stage.y + venue.stage.h / 2 + 7} textAnchor="middle" className="stage-label">
-                ✦ {venue.stage.label ?? 'Mandap'} ✦
+              <text x={venue.stage.x + 16} y={venue.stage.y + venue.stage.h / 2 + 6} textAnchor="start" className="stage-label small">
+                ✦ {venue.stage.label ?? 'Mandap'}
               </text>
+              <Couple cx={venue.stage.x + venue.stage.w / 2 + 30} cy={venue.stage.y + venue.stage.h / 2 - 6} s={Math.min(1, (venue.stage.h - 8) / 66)} />
             </g>
           )}
 
