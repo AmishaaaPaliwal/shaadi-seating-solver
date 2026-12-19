@@ -8,7 +8,9 @@ const outputs = import.meta.glob('../amplify_outputs.json', { eager: true, impor
   { custom?: { planApiUrl?: string; stateMachineArn?: string } }
 >;
 const cfg = Object.values(outputs)[0];
-export const apiUrl: string | undefined = cfg?.custom?.planApiUrl;
+// VITE_PLAN_API_URL (set in the Amplify console) wins, so hosting and backend can be deployed separately.
+export const apiUrl: string | undefined =
+  (import.meta.env.VITE_PLAN_API_URL as string | undefined)?.trim() || cfg?.custom?.planApiUrl;
 
 export type Via = 'aws' | 'browser';
 
