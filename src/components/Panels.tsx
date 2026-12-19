@@ -26,45 +26,14 @@ export function Tile({ icon, label, value, total, ok }: { icon: string; label: s
 
 export function GetStarted({ guests, tables, onStart, busy }: { guests: number; tables: number; onStart: () => void; busy: boolean }) {
   return (
-    <div className="card start">
-      <p className="eyebrow">Step one</p>
-      <h2 className="start-title">Seat all {guests} guests in one click</h2>
+    <div className="card start compact">
       <p>
-        Your guests are waiting at the entrance. The planner puts them at {tables} tables and keeps every family promise:
+        <b>{guests} guests</b> are waiting at the entrance for {tables} tables. One click seats them: elders away from the draught,
+        wheelchairs where chairs were removed, feuding relatives apart, families together.
       </p>
-      <ul className="checks">
-        <li>
-          <span className="ic">🔥</span>
-          <span>
-            <b>Elders get the warm tables</b>, near the heaters and away from the doors
-          </span>
-        </li>
-        <li>
-          <span className="ic">♿</span>
-          <span>
-            <b>Wheelchairs only where chairs were removed</b>, at tables marked ♿
-          </span>
-        </li>
-        <li>
-          <span className="ic">🚫</span>
-          <span>
-            <b>Feuding relatives never share a table</b>, like the two uncles
-          </span>
-        </li>
-        <li>
-          <span className="ic">👨‍👩‍👧</span>
-          <span>
-            <b>Families sit together</b>, and bride's and groom's sides stay grouped
-          </span>
-        </li>
-      </ul>
       <button className="btn primary block" onClick={onStart} disabled={busy}>
         ✦ Seat everyone automatically
       </button>
-      <p className="next-step">
-        <b>Step two:</b> try a late RSVP. A family of 6 calls on the morning of the wedding, and the plan adapts with the
-        fewest moves.
-      </p>
     </div>
   );
 }

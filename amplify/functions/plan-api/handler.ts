@@ -1,9 +1,10 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { SFNClient, StartSyncExecutionCommand } from '@aws-sdk/client-sfn';
-import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { createHash } from 'node:crypto';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
-import { MAX_DIRECTORY_BYTES, searchDirectory, type Directory } from '../../../src/directory';
+import { MAX_DIRECTORY_BYTES, searchDirectory, validMove, type Directory, type MoveRequest } from '../../../src/directory';
+import { chat, type ChatTurn } from './chat';
 
 const sfn = new SFNClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -29,6 +30,9 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
   }
   if (request?.action === 'publish') return publish(request);
   if (request?.action === 'find') return find(request);
+  if (request?.action === 'request-move') return requestMove(request);
+  if (request?.action === 'list-moves') return listMoves(request);
+  if (request?.action === 'chat') return chatAction(request);
 
   const guests = (request?.parties ?? []).reduce(
     (s: number, p: { guests?: unknown[] }) => s + (p.guests?.length ?? 0),
@@ -73,4 +77,70 @@ async function find(req: { id?: string; q?: string }): Promise<APIGatewayProxyRe
   const dir = JSON.parse(got.Item.body as string) as Directory;
   const matches = searchDirectory(dir, String(req.q ?? '').slice(0, 60));
   return json(200, { title: dir.title, event: dir.event, updatedAt: dir.updatedAt, venue: dir.venue, matches });
+}
+
+async function loadDirectory(id: string): Promise<{ dir: Directory; keyHash: string } | null> {
+  const got = await ddb.send(new GetCommand({ TableName: TABLE, Key: { id } }));
+  if (!got.Item) return null;
+  return { dir: JSON.parse(got.Item.body as string) as Directory, keyHash: got.Item.keyHash as string };
+}
+
+const MAX_MOVES = 300;
+
+/** A guest says they are sitting at a different table. Stored for the host to accept or ignore. */
+async function requestMove(req: { id?: string; n?: string; f?: string; to?: string; note?: string }): Promise<APIGatewayProxyResultV2> {
+  if (!TABLE) return json(503, { error: 'Directory table not configured' });
+  if (!ID_RE.test(req.id ?? '')) return json(400, { error: 'Bad link' });
+  const loaded = await loadDirectory(req.id!);
+  if (!loaded) return json(404, { error: 'This seating plan has not been published yet' });
+  const bad = validMove(loaded.dir, String(req.n ?? ''), String(req.f ?? ''), String(req.to ?? ''));
+  if (bad) return json(400, { error: bad });
+  const move: MoveRequest = {
+    rid: createHash('sha1').update(`${req.n}|${req.f}|${req.to}|${Date.now()}`).digest('hex').slice(0, 12),
+    n: String(req.n),
+    f: String(req.f),
+    to: String(req.to),
+    note: req.note ? String(req.note).slice(0, 140) : undefined,
+    at: new Date().toISOString(),
+  };
+  try {
+    await ddb.send(
+      new UpdateCommand({
+        TableName: TABLE,
+        Key: { id: `${req.id}#moves` },
+        UpdateExpression: 'SET moves = list_append(if_not_exists(moves, :empty), :m), #ttl = :ttl',
+        ConditionExpression: 'attribute_not_exists(moves) OR size(moves) < :max',
+        ExpressionAttributeNames: { '#ttl': 'ttl' },
+        ExpressionAttributeValues: {
+          ':empty': [],
+          ':m': [move],
+          ':max': MAX_MOVES,
+          ':ttl': Math.floor(Date.now() / 1000) + 90 * 24 * 3600,
+        },
+      }),
+    );
+  } catch {
+    return json(429, { error: 'Too many seat changes reported for this event' });
+  }
+  return json(200, { ok: true });
+}
+
+/** Host reads the seat changes guests reported. Needs the same edit key used to publish. */
+async function listMoves(req: { id?: string; key?: string }): Promise<APIGatewayProxyResultV2> {
+  if (!TABLE) return json(503, { error: 'Directory table not configured' });
+  if (!ID_RE.test(req.id ?? '') || typeof req.key !== 'string') return json(400, { error: 'Bad request' });
+  const loaded = await loadDirectory(req.id!);
+  if (!loaded) return json(200, { moves: [] });
+  if (loaded.keyHash !== sha(req.key)) return json(403, { error: 'Not your plan' });
+  const got = await ddb.send(new GetCommand({ TableName: TABLE, Key: { id: `${req.id}#moves` } }));
+  return json(200, { moves: (got.Item?.moves as MoveRequest[]) ?? [] });
+}
+
+/** Guest assistant (Claude on Amazon Bedrock, with a name-lookup tool). */
+async function chatAction(req: { id?: string; messages?: ChatTurn[] }): Promise<APIGatewayProxyResultV2> {
+  if (!TABLE) return json(503, { error: 'Directory table not configured' });
+  if (!ID_RE.test(req.id ?? '') || !Array.isArray(req.messages)) return json(400, { error: 'Bad request' });
+  const loaded = await loadDirectory(req.id!);
+  if (!loaded) return json(404, { error: 'This seating plan has not been published yet' });
+  return json(200, await chat(loaded.dir, req.messages));
 }

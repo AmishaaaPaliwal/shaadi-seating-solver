@@ -6,5 +6,8 @@ export const planApi = defineFunction({
   entry: './handler.ts',
   runtime: 22,
   timeoutSeconds: 60,
+  environment: {
+    CHAT_MODELS: 'anthropic.claude-opus-5-5,anthropic.claude-opus-4-8',
+  },
   memoryMB: 256,
 });

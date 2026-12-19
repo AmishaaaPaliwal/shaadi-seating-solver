@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { apiUrl, planSeating, type Via } from './api';
 import { DayOf } from './components/DayOf';
+import { SeatChanges } from './components/SeatChanges';
 import { ImportGuests } from './components/ImportGuests';
 import { downloadCsv, PrintSheet } from './components/PrintSheet';
 import { SharePanel, type Published } from './components/SharePanel';
@@ -68,7 +69,6 @@ const hasWebGL = () => {
     return false;
   }
 };
-const GITHUB = 'https://github.com/amishaaapaliwal/shaadi-seating-solver';
 
 export default function App() {
   const [book, setBook] = useState<Book>(sampleBook);
@@ -556,10 +556,6 @@ export default function App() {
           </button>
         ))}
         <div className="rail-spacer" />
-        <a className="rail-btn" href={GITHUB} target="_blank" rel="noreferrer">
-          <Icon name="code" />
-          <span>Code</span>
-        </a>
       </nav>
 
       <aside className="panel">
@@ -672,6 +668,20 @@ export default function App() {
                 </div>
               </div>
             </>
+          )}
+          {section === 'dayof' && out && (
+            <SeatChanges
+              eventKey={eventKey}
+              published={!!published[eventKey]}
+              findGuest={(n, f) => {
+                const party = wedding.parties.find((x) => x.name === f);
+                return party?.guests.find((g) => g.name === n)?.id ?? null;
+              }}
+              currentTable={(gid) => assignment[gid]}
+              tableLabel={(tid) => tableById.get(tid)?.label ?? tid}
+              check={(gid, tid) => checkDrop(gid, tid)}
+              onAccept={(gid, tid) => moveGuest(gid, tid)}
+            />
           )}
           {section === 'dayof' && (
             <DayOf

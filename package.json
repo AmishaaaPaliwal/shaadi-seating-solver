@@ -18,6 +18,8 @@
     "three": "^0.181.2"
   },
   "devDependencies": {
+    "@anthropic-ai/bedrock-sdk": "^1.4.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@aws-amplify/backend": "^1.25.1",
     "@aws-amplify/backend-cli": "^1.10.1",
     "@aws-sdk/client-dynamodb": "^3.1194.0",

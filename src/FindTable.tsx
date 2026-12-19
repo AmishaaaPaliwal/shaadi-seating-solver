@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { findGuests, type FindResult } from './api';
+import { askHelper, findGuests, requestMove, type ChatTurn, type FindResult } from './api';
 import type { Directory, FindMatch } from './directory';
 import { Icon } from './components/Icon';
 import { shapeOf, tableBox, tableSize } from './components/seating';
@@ -71,16 +71,17 @@ export default function FindTable({ id }: { id: string }) {
 
       <div className="find-results">
         {res?.matches.map((m, i) => (
-          <Match key={`${m.n}-${m.t}-${i}`} m={m} venue={res.venue} open={open === i} onOpen={() => setOpen(i)} />
+          <Match key={`${m.n}-${m.t}-${i}`} id={id} m={m} venue={res.venue} open={open === i} onOpen={() => setOpen(i)} />
         ))}
       </div>
 
       {res && <p className="find-foot">Seating last updated {new Date(res.updatedAt).toLocaleString()}</p>}
+      {res && <Helper id={id} venue={res.venue} />}
     </div>
   );
 }
 
-function Match({ m, venue, open, onOpen }: { m: FindMatch; venue: Directory['venue']; open: boolean; onOpen: () => void }) {
+function Match({ id, m, venue, open, onOpen }: { id: string; m: FindMatch; venue: Directory['venue']; open: boolean; onOpen: () => void }) {
   return (
     <article className={`find-card ${open ? 'open' : ''}`} onClick={onOpen}>
       <div className="find-card-top">
@@ -101,6 +102,7 @@ function Match({ m, venue, open, onOpen }: { m: FindMatch; venue: Directory['ven
               <b>At your table:</b> {m.with.join(', ')}
             </p>
           )}
+          <MoveForm id={id} m={m} venue={venue} />
         </>
       )}
     </article>
@@ -154,5 +156,166 @@ function MiniMap({ venue, tableId }: { venue: Directory['venue']; tableId: strin
         You enter here
       </text>
     </svg>
+  );
+}
+
+/** "I'm sitting somewhere else": the guest tells the host which table they actually took. */
+function MoveForm({ id, m, venue }: { id: string; m: FindMatch; venue: Directory['venue'] }) {
+  const [step, setStep] = useState<'closed' | 'form' | 'sent'>('closed');
+  const [to, setTo] = useState('');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  if (step === 'sent')
+    return (
+      <p className="find-moved" onClick={stop}>
+        ✓ Thanks! The host now knows you're at {venue.tables.find((t) => t.id === to)?.label ?? to}.
+      </p>
+    );
+  if (step === 'closed')
+    return (
+      <button className="find-move-btn" onClick={(e) => (stop(e), setStep('form'))}>
+        I'm sitting somewhere else
+      </button>
+    );
+  const send = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await requestMove(id, m.n, m.f, to, note.trim() || undefined);
+      setStep('sent');
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="find-move" onClick={stop}>
+      <label>
+        Which table are you at now?
+        <select value={to} onChange={(e) => setTo(e.target.value)}>
+          <option value="">Choose a table</option>
+          {venue.tables
+            .filter((t) => t.id !== m.t)
+            .map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+        </select>
+      </label>
+      <input value={note} maxLength={140} onChange={(e) => setNote(e.target.value)} placeholder="Note for the host (optional), e.g. sitting with my cousins" />
+      {err && <p className="find-err">{err}</p>}
+      <div className="find-move-row">
+        <button className="find-ghost" onClick={() => setStep('closed')}>
+          Cancel
+        </button>
+        <button className="find-primary" disabled={!to || busy} onClick={send}>
+          {busy ? 'Sending…' : 'Tell the host'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const SUGGEST = ['Where is Nani sitting?', 'Which table is the Gill family at?', 'Dadi kahan baithi hain?'];
+
+/** Chat helper: ask where anyone is sitting, in English or Hindi. */
+function Helper({ id, venue }: { id: string; venue: Directory['venue'] }) {
+  const [open, setOpen] = useState(false);
+  const [turns, setTurns] = useState<(ChatTurn & { tables?: string[]; ai?: boolean })[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' });
+  }, [turns, busy]);
+
+  const ask = async (q: string) => {
+    q = q.trim();
+    if (!q || busy) return;
+    const next = [...turns, { role: 'user' as const, text: q }];
+    setTurns(next);
+    setText('');
+    setBusy(true);
+    try {
+      const r = await askHelper(id, next.map(({ role, text }) => ({ role, text })));
+      setTurns([...next, { role: 'assistant', text: r.reply, tables: [...new Set(r.matches.map((m) => m.t))], ai: r.via === 'bedrock' }]);
+    } catch (e) {
+      setTurns([...next, { role: 'assistant', text: `Sorry, I couldn't check right now (${(e as Error).message}).` }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open)
+    return (
+      <button className="helper-fab" onClick={() => setOpen(true)}>
+        <span>✦</span> Ask where someone is sitting
+      </button>
+    );
+  return (
+    <div className="helper" role="dialog" aria-label="Seating helper">
+      <div className="helper-head">
+        <div>
+          <b>Seating helper</b>
+          <small>Ask in English or Hindi</small>
+        </div>
+        <button className="find-ghost" onClick={() => setOpen(false)} aria-label="Close">
+          ✕
+        </button>
+      </div>
+      <div className="helper-body">
+        {turns.length === 0 && (
+          <div className="helper-hello">
+            <p>Namaste! Ask me where anyone is sitting.</p>
+            <div className="helper-chips">
+              {SUGGEST.map((s) => (
+                <button key={s} onClick={() => ask(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {turns.map((t, i) => (
+          <div key={i} className={`bubble ${t.role}`}>
+            {t.text.split('\n').map((line, j) => (
+              <p key={j}>{line}</p>
+            ))}
+            {t.tables && t.tables.length > 0 && t.tables.length <= 3 && (
+              <div className="bubble-maps">
+                {t.tables.map((tid) => (
+                  <MiniMap key={tid} venue={venue} tableId={tid} />
+                ))}
+              </div>
+            )}
+            {t.role === 'assistant' && t.ai !== undefined && <small className="bubble-via">{t.ai ? 'Claude on Amazon Bedrock' : 'Name lookup'}</small>}
+          </div>
+        ))}
+        {busy && (
+          <div className="bubble assistant typing">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+        <div ref={end} />
+      </div>
+      <form
+        className="helper-input"
+        onSubmit={(e) => {
+          e.preventDefault();
+          ask(text);
+        }}
+      >
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Where is Rohan Gill?" maxLength={300} />
+        <button className="find-primary" disabled={!text.trim() || busy}>
+          Ask
+        </button>
+      </form>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { defineBackend } from '@aws-amplify/backend';
 import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
+import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { FunctionUrlAuthType, HttpMethod } from 'aws-cdk-lib/aws-lambda';
 import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
@@ -58,6 +59,14 @@ const directory = new Table(stack, 'GuestDirectory', {
 });
 directory.grantReadWriteData(apiFn);
 backend.planApi.addEnvironment('DIRECTORY_TABLE', directory.tableName);
+
+// Guest assistant: Claude on Amazon Bedrock (bedrock-mantle endpoint).
+apiFn.addToRolePolicy(
+  new PolicyStatement({
+    actions: ['bedrock-mantle:CreateInference'],
+    resources: ['*'],
+  }),
+);
 
 const url = apiFn.addFunctionUrl({
   authType: FunctionUrlAuthType.NONE,

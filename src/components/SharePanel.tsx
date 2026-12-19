@@ -13,7 +13,7 @@ export interface Published {
 }
 
 /** A random id and edit key for this browser, kept so re-publishing updates the same QR link. */
-function credentials() {
+export function credentials() {
   const rand = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => (b % 36).toString(36)).join('');
   let id = localStorage.getItem('ss-wedding-id');
   let key = localStorage.getItem('ss-edit-key');
