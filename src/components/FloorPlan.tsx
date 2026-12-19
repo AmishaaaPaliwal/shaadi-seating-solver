@@ -131,7 +131,7 @@ export function FloorPlan(p: Props) {
     if (!el) return;
     const cw = el.clientWidth;
     const ch = el.clientHeight;
-    const top = cw < 1000 ? 130 : 78;
+    const top = cw < 1300 ? 130 : 78; // toolbars wrap to two rows below 1300px (see index.css)
     const bottom = 70;
     const left = editing ? 110 : 24; // room for the Add toolbox
     const k = Math.max(0.2, Math.min((cw - left - 24) / W, (ch - top - bottom) / H));

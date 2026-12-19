@@ -1692,7 +1692,7 @@ figcaption {
 }
 
 /* ---------- small screens ---------- */
-@container (max-width: 1000px) {
+@container (max-width: 1300px) {
   .toolbar-right {
     top: 72px;
     left: 14px;
@@ -1828,7 +1828,7 @@ figcaption {
 .canvas-3d .legend {
   max-width: calc(100% - 360px);
 }
-@container (max-width: 1000px) {
+@container (max-width: 1300px) {
   .hint3d {
     display: none;
   }
@@ -2014,7 +2014,7 @@ figcaption {
   font-size: 12px;
   fill: var(--ink);
 }
-@container (max-width: 1000px) {
+@container (max-width: 1300px) {
   .edit-hint {
     white-space: normal;
     border-radius: 14px;
