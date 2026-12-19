@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { apiUrl, planSeating, type Via } from './api';
 import { DayOf } from './components/DayOf';
 import { checkDrop as checkDropRule } from './components/dragCheck';
@@ -39,6 +39,7 @@ const fresh = (): Snap => ({
   waitlist: sampleWaitlist(),
   released: 0,
 });
+const Hall3D = lazy(() => import('./components/Hall3D'));
 const GITHUB = 'https://github.com/amishaaapaliwal/shaadi-seating-solver';
 
 export default function App() {
@@ -50,6 +51,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [section, setSection] = useState<Section>('plan');
+  const [mode3d, setMode3d] = useState(false);
   const { wedding, out, stale } = snap;
 
   const venue = useMemo(() => computeWarmth(wedding.venue), [wedding.venue]);
@@ -239,6 +241,126 @@ export default function App() {
     ['aws', 'cloud', 'AWS', ''],
   ];
 
+  const overlays: ReactNode = (
+    <>
+          <div className="float toolbar-main" role="toolbar" aria-label="Plan actions">
+            <button className="btn primary" disabled={!!busy} onClick={solveAll}>
+              <Icon name="sparkles" />
+              {out ? 'Re-plan everyone' : `Seat all ${guests.length} guests`}
+            </button>
+            <button
+              className="btn"
+              disabled={!!busy || !out || khannaIn}
+              onClick={() => addParty(lateKhannaFamily())}
+              title={
+                !out
+                  ? 'Make a plan first'
+                  : khannaIn
+                    ? 'The Khanna family is already here. Undo to try again.'
+                    : 'A family of 6 with a dadi in a wheelchair RSVPs the morning of the wedding'
+              }
+            >
+              <Icon name="phone" />
+              Late RSVP <span className="btn-note">Khanna +6</span>
+            </button>
+            <span className="sep" />
+            <button className="icon-btn" onClick={undo} disabled={!!busy || !past.length} title="Undo (⌘Z)" aria-label="Undo">
+              <Icon name="undo" />
+            </button>
+            <button className="icon-btn" onClick={redo} disabled={!!busy || !future.length} title="Redo (⇧⌘Z)" aria-label="Redo">
+              <Icon name="redo" />
+            </button>
+            <button className="icon-btn" onClick={reset} disabled={!!busy || (!out && !past.length)} title="Start over" aria-label="Start over">
+              <Icon name="reset" />
+            </button>
+          </div>
+
+          <div className="float toolbar-right">
+            <div className="view-toggle" role="group" aria-label="View">
+              <button className={!mode3d ? 'on' : ''} onClick={() => setMode3d(false)} aria-pressed={!mode3d}>
+                2D
+              </button>
+              <button className={mode3d ? 'on' : ''} onClick={() => setMode3d(true)} aria-pressed={mode3d}>
+                <Icon name="cube" /> 3D
+              </button>
+            </div>
+            <label className="searchbox">
+              <Icon name="search" />
+              <input
+                placeholder="Find a guest or family"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Find a guest on the floor plan"
+              />
+              {query && (
+                <button className="icon-btn tiny" onClick={() => setQuery('')} aria-label="Clear search">
+                  <Icon name="x" />
+                </button>
+              )}
+            </label>
+            <span className={`aws-pill ${apiUrl ? 'on' : ''}`} title={apiUrl ? 'Plans run on AWS Step Functions + Lambda' : 'No backend configured; the same solver runs in your browser'}>
+              <span className="pulse" />
+              {apiUrl ? (
+                <span>
+                  <b>Live on AWS</b> · Step Functions
+                </span>
+              ) : (
+                <span>
+                  <b>Offline</b> · solving in browser
+                </span>
+              )}
+            </span>
+          </div>
+
+          {sel && (
+            <div className="float inspector">
+              <div className="card-head">
+                <h2>
+                  {sel.label} <span className={`band band-${warmthBand(sel.warmth ?? 0.5)}`}>{warmthBand(sel.warmth ?? 0.5)}</span>
+                </h2>
+                <button className="icon-btn tiny" onClick={() => setSelected(null)} aria-label="Close table details">
+                  <Icon name="x" />
+                </button>
+              </div>
+              <p className="muted small">
+                {selGuests.length}/{sel.seats} seated · warmth {(sel.warmth ?? 0).toFixed(2)}
+                {sel.wheelchairSpaces > 0 && ` · ♿ ${sel.wheelchairSpaces} spaces`}
+              </p>
+              <ul className="notes">
+                {(out?.tableNotes[sel.id] ?? []).slice(1).map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+              <ul className="seat-list">
+                {selGuests.map((x) => (
+                  <li key={x.g.id} className={moved.has(x.g.id) ? 'moved' : ''}>
+                    <span>
+                      {x.g.name}
+                      <span className="muted small"> · {x.party.name}</span>
+                    </span>
+                    <span className="tags">
+                      {x.g.elder && <i className="tag elder">elder</i>}
+                      {x.g.wheelchair && <i className="tag wc">♿</i>}
+                      {x.g.child && <i className="tag child">kid</i>}
+                      {x.party.late && <i className="tag late">late</i>}
+                      {moved.has(x.g.id) && <i className="tag mv">moved</i>}
+                    </span>
+                  </li>
+                ))}
+                {selGuests.length === 0 && <li className="muted">Nobody here yet.</li>}
+              </ul>
+            </div>
+          )}
+
+          <Legend dayOf={dayOn} />
+          {busy && (
+            <div className="float toast" role="status">
+              <span className="spinner" /> {busy}
+            </div>
+          )}
+    </>
+  );
+
   return (
     <div className="shell">
       <nav className="rail" aria-label="Sections">
@@ -352,127 +474,37 @@ export default function App() {
       </aside>
 
       <main className="work">
-        <FloorPlan
-          venue={venue}
-          parties={wedding.parties}
-          assignment={assignment}
-          moved={moved}
-          problemTables={problemTables}
-          highlightGuests={highlight}
-          selectedTable={selected}
-          onSelectTable={setSelected}
-          onMoveGuest={out && !busy ? moveGuest : undefined}
-          checkDrop={checkDrop}
-          away={away}
-        >
-          <div className="float toolbar-main" role="toolbar" aria-label="Plan actions">
-            <button className="btn primary" disabled={!!busy} onClick={solveAll}>
-              <Icon name="sparkles" />
-              {out ? 'Re-plan everyone' : `Seat all ${guests.length} guests`}
-            </button>
-            <button
-              className="btn"
-              disabled={!!busy || !out || khannaIn}
-              onClick={() => addParty(lateKhannaFamily())}
-              title={
-                !out
-                  ? 'Make a plan first'
-                  : khannaIn
-                    ? 'The Khanna family is already here. Undo to try again.'
-                    : 'A family of 6 with a dadi in a wheelchair RSVPs the morning of the wedding'
-              }
+        {mode3d ? (
+          <Suspense fallback={<div className="canvas loading3d">Loading 3D hall…</div>}>
+            <Hall3D
+              venue={venue}
+              parties={wedding.parties}
+              assignment={assignment}
+              moved={moved}
+              away={away}
+              selectedTable={selected}
+              onSelectTable={setSelected}
             >
-              <Icon name="phone" />
-              Late RSVP <span className="btn-note">Khanna +6</span>
-            </button>
-            <span className="sep" />
-            <button className="icon-btn" onClick={undo} disabled={!!busy || !past.length} title="Undo (⌘Z)" aria-label="Undo">
-              <Icon name="undo" />
-            </button>
-            <button className="icon-btn" onClick={redo} disabled={!!busy || !future.length} title="Redo (⇧⌘Z)" aria-label="Redo">
-              <Icon name="redo" />
-            </button>
-            <button className="icon-btn" onClick={reset} disabled={!!busy || (!out && !past.length)} title="Start over" aria-label="Start over">
-              <Icon name="reset" />
-            </button>
-          </div>
-
-          <div className="float toolbar-right">
-            <label className="searchbox">
-              <Icon name="search" />
-              <input
-                placeholder="Find a guest or family"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Find a guest on the floor plan"
-              />
-              {query && (
-                <button className="icon-btn tiny" onClick={() => setQuery('')} aria-label="Clear search">
-                  <Icon name="x" />
-                </button>
-              )}
-            </label>
-            <span className={`aws-pill ${apiUrl ? 'on' : ''}`} title={apiUrl ? 'Plans run on AWS Step Functions + Lambda' : 'No backend configured; the same solver runs in your browser'}>
-              <span className="pulse" />
-              {apiUrl ? (
-                <span>
-                  <b>Live on AWS</b> · Step Functions
-                </span>
-              ) : (
-                <span>
-                  <b>Offline</b> · solving in browser
-                </span>
-              )}
-            </span>
-          </div>
-
-          {sel && (
-            <div className="float inspector">
-              <div className="card-head">
-                <h2>
-                  {sel.label} <span className={`band band-${warmthBand(sel.warmth ?? 0.5)}`}>{warmthBand(sel.warmth ?? 0.5)}</span>
-                </h2>
-                <button className="icon-btn tiny" onClick={() => setSelected(null)} aria-label="Close table details">
-                  <Icon name="x" />
-                </button>
-              </div>
-              <p className="muted small">
-                {selGuests.length}/{sel.seats} seated · warmth {(sel.warmth ?? 0).toFixed(2)}
-                {sel.wheelchairSpaces > 0 && ` · ♿ ${sel.wheelchairSpaces} spaces`}
-              </p>
-              <ul className="notes">
-                {(out?.tableNotes[sel.id] ?? []).slice(1).map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ul>
-              <ul className="seat-list">
-                {selGuests.map((x) => (
-                  <li key={x.g.id} className={moved.has(x.g.id) ? 'moved' : ''}>
-                    <span>
-                      {x.g.name}
-                      <span className="muted small"> · {x.party.name}</span>
-                    </span>
-                    <span className="tags">
-                      {x.g.elder && <i className="tag elder">elder</i>}
-                      {x.g.wheelchair && <i className="tag wc">♿</i>}
-                      {x.g.child && <i className="tag child">kid</i>}
-                      {x.party.late && <i className="tag late">late</i>}
-                      {moved.has(x.g.id) && <i className="tag mv">moved</i>}
-                    </span>
-                  </li>
-                ))}
-                {selGuests.length === 0 && <li className="muted">Nobody here yet.</li>}
-              </ul>
-            </div>
-          )}
-
-          <Legend dayOf={dayOn} />
-          {busy && (
-            <div className="float toast" role="status">
-              <span className="spinner" /> {busy}
-            </div>
-          )}
-        </FloorPlan>
+              {overlays}
+            </Hall3D>
+          </Suspense>
+        ) : (
+          <FloorPlan
+            venue={venue}
+            parties={wedding.parties}
+            assignment={assignment}
+            moved={moved}
+            problemTables={problemTables}
+            highlightGuests={highlight}
+            selectedTable={selected}
+            onSelectTable={setSelected}
+            onMoveGuest={out && !busy ? moveGuest : undefined}
+            checkDrop={checkDrop}
+            away={away}
+          >
+            {overlays}
+          </FloorPlan>
+        )}
       </main>
     </div>
   );

@@ -1750,3 +1750,86 @@ figcaption {
     animation: none !important;
   }
 }
+
+/* ---------- 3D view ---------- */
+.canvas-3d {
+  background: #f3ece4;
+  cursor: default;
+}
+.three-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+  cursor: grab;
+}
+.three-canvas:active {
+  cursor: grabbing;
+}
+.loading3d {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-weight: 600;
+}
+.name-tip {
+  z-index: 8;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--plum);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hint3d {
+  min-width: 0 !important;
+  padding: 0 10px;
+  font-weight: 500 !important;
+  color: var(--muted) !important;
+}
+.view-toggle {
+  display: flex;
+  height: 50px;
+  padding: 5px;
+  gap: 2px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.view-toggle button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.view-toggle button svg {
+  width: 15px;
+  height: 15px;
+}
+.view-toggle button.on {
+  background: var(--plum);
+  color: #fff;
+}
+.view-toggle button.on svg {
+  color: var(--marigold);
+}
+
+.canvas-3d .legend {
+  max-width: calc(100% - 360px);
+}
+@container (max-width: 1000px) {
+  .hint3d {
+    display: none;
+  }
+}
