@@ -17,6 +17,7 @@ Built for **WinterHacks 2026** (WeMakeDevs × AWS Builder Center), theme: *Shaad
 | **Layout builder** | Add round tables, rectangular tables, chair rows and heaters, then drag them into place. Moving a heater changes which tables are warm, and the plan is re-checked straight away. |
 | **Mehendi · Sangeet · Wedding** | One guest list, three events, each with its own hall and plan: long tables for Mehendi (bride's side), chair rows for Sangeet, round tables for the wedding. |
 | **Find my table (QR)** | Publish the plan and print the QR poster. Guests scan it, type their name, and see their table, a map from the door and their tablemates. Only matching names are returned, never the whole list. |
+| **Seat changes from guests** | A guest who sat somewhere else taps *"I'm sitting somewhere else"* on the QR page. The host sees the request in Day-of with the same rule checks as drag-and-drop and accepts it in one click; if the table is full, it suggests a swap with someone sitting alone. |
 | **Wedding-day mode** | Check families in as they arrive, release no-show seats, and seat the waitlist with the fewest moves. |
 | **Import, print, export** | Paste a guest list from Excel or Google Sheets, or upload a CSV. Print an A–Z entrance board and table-by-table lists, or download a CSV for the caterer. |
 | **Explains itself** | Every table says why it is warm or draughty and who sits there, and the dashboard shows how many rule breaks a naive plan would have (56) against the solver (0). |
@@ -35,7 +36,8 @@ Browser (AWS Amplify Hosting)
    │  POST  { mode: solve | reseat }            POST { action: publish | find }
    ▼                                              ▼
 Lambda function URL (plan-api) ───────────────────┴──► Amazon DynamoDB (GuestDirectory)
-   │                                                       published seating, 90-day TTL
+   │                                                       published seating + guests'
+   │                                                       seat-change requests, 90-day TTL
    ▼
 AWS Step Functions (Express, synchronous)
    ├─ Validate & measure warmth   (Lambda)
@@ -48,7 +50,7 @@ AWS Step Functions (Express, synchronous)
 - **AWS Amplify (Gen 2)** hosts the React app. The backend is defined in code in `amplify/backend.ts`.
 - **AWS Step Functions** runs the seating workflow as an Express state machine. A Choice state routes late RSVPs to the minimal-move reseat path. The AWS panel in the app shows each step, how long it took and the execution id.
 - **AWS Lambda** runs each step. The solver in `src/solver/` is shared, so the browser and Lambda produce exactly the same plan.
-- **Amazon DynamoDB** stores the published "Find my table" directory, one item per event. Guests search through the Lambda, which returns only matching names. An edit key, stored hashed, stops anyone else overwriting a plan, and items expire automatically after 90 days.
+- **Amazon DynamoDB** stores the published "Find my table" directory, one item per event, and the seat-change requests guests send from the QR page. Guests search through the Lambda, which returns only matching names. An edit key, stored hashed, stops anyone else overwriting a plan, and items expire automatically after 90 days.
 
 Without a backend (or with `?offline` in the URL) the app runs the same pipeline in the browser and says so in the header badge.
 

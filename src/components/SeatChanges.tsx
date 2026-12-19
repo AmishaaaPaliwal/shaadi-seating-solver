@@ -12,7 +12,9 @@ interface Props {
   currentTable: (gid: string) => string | undefined;
   tableLabel: (tid: string) => string;
   check: (gid: string, tid: string) => DropVerdict;
-  onAccept: (gid: string, tid: string) => void;
+  /** For a full table: who at that table could trade places instead. */
+  findSwap: (gid: string, tid: string) => { swap: string; name: string; verdict: DropVerdict } | null;
+  onAccept: (gid: string, tid: string, swap?: string) => void;
 }
 
 const doneKey = (id: string) => `ss-moves-done:${id}`;
@@ -83,8 +85,11 @@ export function SeatChanges(p: Props) {
           {open.map((m) => {
             const gid = p.findGuest(m.n, m.f);
             const from = gid ? p.currentTable(gid) : undefined;
-            const v = gid ? p.check(gid, m.to) : null;
+            const direct = gid ? p.check(gid, m.to) : null;
             const already = from === m.to;
+            // Table full or otherwise blocked: offer the best trade with someone already sitting there.
+            const swap = gid && !already && direct?.level === 'bad' ? p.findSwap(gid, m.to) : null;
+            const v = swap ? swap.verdict : direct;
             return (
               <li key={m.rid} className={`sc-item ${v?.level ?? 'bad'}`}>
                 <div className="sc-who">
@@ -101,8 +106,13 @@ export function SeatChanges(p: Props) {
                   <p className="sc-why ok">Already at that table in your plan.</p>
                 ) : (
                   v &&
-                  v.reasons.length > 0 && (
+                  (v.reasons.length > 0 || swap) && (
                     <ul className="sc-why">
+                      {swap && (
+                        <li className="ok">
+                          ⇄ {p.tableLabel(m.to)} is full, so {swap.name} swaps to {from ? p.tableLabel(from) : 'the lobby'}
+                        </li>
+                      )}
                       {v.reasons.map((r, i) => (
                         <li key={i} className={r.ok ? 'ok' : 'bad'}>
                           {r.ok ? '✓' : '✕'} {r.text}
@@ -120,11 +130,11 @@ export function SeatChanges(p: Props) {
                     disabled={!gid || (!already && v?.level === 'bad')}
                     title={v?.level === 'bad' ? v.title : undefined}
                     onClick={() => {
-                      if (gid && !already) p.onAccept(gid, m.to);
+                      if (gid && !already) p.onAccept(gid, m.to, swap?.swap);
                       mark(m.rid, 'accepted');
                     }}
                   >
-                    {already ? 'Mark done' : 'Accept move'}
+                    {already ? 'Mark done' : swap ? 'Accept and swap' : 'Accept move'}
                   </button>
                 </div>
               </li>

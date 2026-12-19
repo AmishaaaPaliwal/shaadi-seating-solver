@@ -199,6 +199,23 @@ export default function App() {
     [guests, tableById, assignment, wedding.rules],
   );
   const checkDrop = (gid: string, tid: string, swap?: string) => checkDropRule(dropCtx, gid, tid, swap);
+  /** Best guest at a full table to trade places with `gid`: fewest rule problems for both of them. */
+  function findSwap(gid: string, tid: string) {
+    const rank = { ok: 0, warn: 1, same: 2, bad: 3 } as const;
+    let best: { swap: string; name: string; verdict: ReturnType<typeof checkDrop>; score: number } | null = null;
+    for (const [other, t] of Object.entries(assignment)) {
+      if (t !== tid || other === gid) continue;
+      const verdict = checkDrop(gid, tid, other);
+      if (verdict.level === 'bad' || verdict.level === 'same') continue;
+      // Prefer moving someone who is alone at that table, and never an elder or wheelchair user if avoidable.
+      const who = dropCtx.guestById.get(other);
+      const family = who ? who.party.guests.filter((x) => x.id !== other && assignment[x.id] === tid).length : 0;
+      const score =
+        rank[verdict.level] * 1000 + family * 20 + (who?.g.wheelchair ? 500 : 0) + (who?.g.elder ? 300 : 0) + verdict.reasons.filter((r) => !r.ok).length;
+      if (!best || score < best.score) best = { swap: other, name: dropCtx.guestById.get(other)?.g.name ?? other, verdict, score };
+    }
+    return best;
+  }
 
   function manualPlan(base: Snap, w: Wedding, next: Assignment): Snap {
     const req = { mode: 'solve' as const, venue: w.venue, parties: w.parties, rules: w.rules };
@@ -681,7 +698,8 @@ export default function App() {
               currentTable={(gid) => assignment[gid]}
               tableLabel={(tid) => tableById.get(tid)?.label ?? tid}
               check={(gid, tid) => checkDrop(gid, tid)}
-              onAccept={(gid, tid) => moveGuest(gid, tid)}
+              findSwap={findSwap}
+              onAccept={(gid, tid, swap) => moveGuest(gid, tid, swap)}
             />
           )}
           {section === 'dayof' && (
