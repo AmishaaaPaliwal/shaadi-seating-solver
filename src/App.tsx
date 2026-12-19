@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 're
 import { apiUrl, planSeating, type Via } from './api';
 import { DayOf } from './components/DayOf';
 import { Logo } from './components/Logo';
+import { NextStep } from './components/NextStep';
 import { SeatChanges } from './components/SeatChanges';
 import { ImportGuests } from './components/ImportGuests';
 import { downloadCsv, PrintSheet } from './components/PrintSheet';
@@ -84,6 +85,16 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [section, setSection] = useState<Section>('plan');
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [guideOff, setGuideOff] = useState(() => localStorage.getItem('ss-guide-off') === '1');
+  const openSection = (id: Section) => {
+    // Clicking the open section again hides the panel; any other section opens it.
+    if (id === section && panelOpen) setPanelOpen(false);
+    else {
+      setSection(id);
+      setPanelOpen(true);
+    }
+  };
   const [mode3d, setMode3d] = useState(hasWebGL);
   const [editLayout, setEditLayout] = useState(false);
   const { wedding, out, stale } = snap;
@@ -424,21 +435,27 @@ export default function App() {
               <Icon name="sparkles" />
               {out ? 'Re-plan everyone' : `Seat all ${guests.length} guests`}
             </button>
-            <button
-              className="btn"
-              disabled={!!busy || !out || khannaIn}
-              onClick={() => addParty(lateKhannaFamily())}
-              title={
-                !out
-                  ? 'Make a plan first'
-                  : khannaIn
-                    ? 'The Khanna family is already here. Undo to try again.'
-                    : 'A family of 6 with a dadi in a wheelchair RSVPs the morning of the wedding'
-              }
-            >
-              <Icon name="phone" />
-              Late RSVP <span className="btn-note">Khanna +6</span>
-            </button>
+            {out && (
+              <button
+                className={`btn ${khannaIn ? 'done' : ''}`}
+                disabled={!!busy || khannaIn}
+                onClick={() => addParty(lateKhannaFamily())}
+                title={
+                  khannaIn
+                    ? 'The Khanna family is seated. Undo to try it again.'
+                    : 'Demo: the Khanna family of 6, with a dadi in a wheelchair, calls on the wedding morning'
+                }
+              >
+                <Icon name={khannaIn ? 'check' : 'phone'} />
+                {khannaIn ? (
+                  'Khannas fitted in'
+                ) : (
+                  <>
+                    Late RSVP <span className="btn-note">family of 6</span>
+                  </>
+                )}
+              </button>
+            )}
             <button className={`btn ${editLayout ? 'on' : ''}`} onClick={() => (editLayout ? setEditLayout(false) : startEditLayout())} disabled={!!busy}>
               <Icon name="plan" />
               {editLayout ? 'Done editing' : 'Edit layout'}
@@ -560,23 +577,32 @@ export default function App() {
   );
 
   return (
-    <div className="shell">
+    <div className={`shell ${panelOpen ? '' : 'collapsed'}`}>
       {out && <PrintSheet title={TITLE} event={eventName} parties={wedding.parties} tables={venue.tables} assignment={assignment} />}
       <nav className="rail" aria-label="Sections">
         <div className="rail-logo" title="Shaadi Seating Solver">
           <Logo className="logo" />
         </div>
         {rail.map(([id, icon, label, badge]) => (
-          <button key={id} className={`rail-btn ${section === id ? 'on' : ''}`} onClick={() => setSection(id)} aria-current={section === id}>
+          <button key={id} className={`rail-btn ${section === id && panelOpen ? 'on' : ''}`} onClick={() => openSection(id)} aria-current={section === id && panelOpen}>
             <Icon name={icon} />
             <span>{label}</span>
             {badge && <i className={`rail-badge ${id === 'plan' ? 'bad' : ''}`}>{badge}</i>}
           </button>
         ))}
         <div className="rail-spacer" />
+        <button
+          className="rail-btn rail-toggle"
+          onClick={() => setPanelOpen((o) => !o)}
+          title={panelOpen ? 'Hide panel for a bigger hall' : 'Show panel'}
+          aria-label={panelOpen ? 'Hide panel' : 'Show panel'}
+        >
+          <Icon name={panelOpen ? 'collapse' : 'expand'} />
+          <span>{panelOpen ? 'Hide' : 'Show'}</span>
+        </button>
       </nav>
 
-      <aside className="panel">
+      <aside className="panel" hidden={!panelOpen}>
         <header className="panel-head">
           <p className="brandline">Shaadi Seating Solver</p>
           <h1>{TITLE}</h1>
@@ -602,6 +628,39 @@ export default function App() {
         <div className="panel-body">
           {error && <div className="card error">{error}</div>}
 
+          {section === 'plan' && out && !guideOff && (
+            <NextStep
+              steps={[
+                { done: !!out, label: 'Seat everyone' },
+                {
+                  done: khannaIn,
+                  label: 'Try a late RSVP',
+                  hint: 'A family of 6 calls on the wedding morning. See how few guests move.',
+                  action: 'Try a late RSVP',
+                  onAction: () => addParty(lateKhannaFamily()),
+                },
+                {
+                  done: !!published[eventKey],
+                  label: 'Share the QR code',
+                  hint: 'Publish the plan so guests can scan, type their name and find their table.',
+                  action: 'Open Share',
+                  onAction: () => setSection('share'),
+                },
+                {
+                  done: dayOn,
+                  label: 'Run the wedding day',
+                  hint: 'Check families in at the door, release no-shows and handle seat changes.',
+                  action: 'Open Day-of',
+                  onAction: () => setSection('dayof'),
+                },
+              ]}
+              busy={!!busy}
+              onClose={() => {
+                localStorage.setItem('ss-guide-off', '1');
+                setGuideOff(true);
+              }}
+            />
+          )}
           {section === 'plan' && (
             <>
               {!out && <GetStarted guests={guests.length} tables={venue.tables.length} busy={!!busy} onStart={solveAll} />}
