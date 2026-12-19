@@ -240,7 +240,13 @@ function partyOrder(req: SolveRequest, state: State, only?: Set<number>) {
 }
 
 /** Greedy: put each party at the table where it adds the least cost. */
-function greedyPlace(state: State, parties: Party[], order: number[], guestIdx: Map<string, number>) {
+function greedyPlace(
+  state: State,
+  parties: Party[],
+  order: number[],
+  guestIdx: Map<string, number>,
+  allowEvict = false,
+) {
   for (const p of order) {
     const gs = parties[p].guests
       .map((g) => guestIdx.get(g.id)!)
@@ -266,10 +272,97 @@ function greedyPlace(state: State, parties: Party[], order: number[], guestIdx: 
     const before = state.totalCost();
     splitPlace(state, gs);
     const splitDelta = gs.some((g) => state.tableOf[g] < 0) ? Infinity : state.totalCost() - before;
+    const snapshot = state.tableOf.slice();
     if (bestT >= 0 && bestDelta <= splitDelta) {
       for (const g of gs) state.place(g, bestT);
     }
+    // 3) Reseat only: try making room by moving one or two small families elsewhere whole.
+    if (allowEvict && gs.length > 1) {
+      const current = Math.min(bestDelta, splitDelta);
+      const plan = bestEviction(state, gs, before);
+      if (plan && plan.delta < current - 1e-9) {
+        for (let g = 0; g < state.G; g++) state.place(g, snapshot[g]);
+        for (const g of gs) state.place(g, -1);
+        for (const [g, t] of plan.moves) state.place(g, t);
+      }
+    }
   }
+}
+
+/**
+ * Find the cheapest way to seat the whole party at one table by relocating up to two
+ * families (whole) from that table to tables with room. Returns the guest moves to apply,
+ * measured against `base` (total cost before the party was placed). Leaves state unchanged.
+ */
+function bestEviction(state: State, gs: number[], base: number) {
+  const snapshot = state.tableOf.slice();
+  const restore = () => {
+    for (let g = 0; g < state.G; g++) state.place(g, snapshot[g]);
+  };
+  for (const g of gs) state.place(g, -1);
+  let best: { delta: number; moves: [number, number][] } | null = null;
+
+  for (let t = 0; t < state.T; t++) {
+    const need = gs.length - state.free(t);
+    if (need <= 0 || state.tables[t].seats < gs.length) continue;
+    // families sitting entirely at this table, smallest first
+    const groups = new Map<number, number[]>();
+    for (let g = 0; g < state.G; g++) {
+      if (state.tableOf[g] !== t) continue;
+      const p = state.guests[g].party;
+      if (!groups.has(p)) groups.set(p, []);
+      groups.get(p)!.push(g);
+    }
+    const whole = [...groups.entries()]
+      .filter(([p, m]) => m.length === state.partyCount[p][t] && state.partyTables[p] === 1)
+      .map(([, m]) => m)
+      .sort((a, b) => a.length - b.length);
+    const options: number[][][] = [];
+    for (let i = 0; i < whole.length; i++) {
+      if (whole[i].length >= need) options.push([whole[i]]);
+      for (let j = i + 1; j < whole.length; j++)
+        if (whole[i].length + whole[j].length >= need) options.push([whole[i], whole[j]]);
+    }
+    for (const evict of options.slice(0, 12)) {
+      // move each evicted family to the best other table with room
+      let ok = true;
+      for (const fam of evict) {
+        let dest = -1;
+        let dBest = Infinity;
+        const from = state.tableOf[fam[0]];
+        for (let u = 0; u < state.T; u++) {
+          if (u === t || state.free(u) < fam.length) continue;
+          const b0 = state.localCost(fam, [from, u]);
+          for (const g of fam) state.place(g, u);
+          const d = state.localCost(fam, [from, u]) - b0;
+          for (const g of fam) state.place(g, from);
+          if (d < dBest) {
+            dBest = d;
+            dest = u;
+          }
+        }
+        if (dest < 0) {
+          ok = false;
+          break;
+        }
+        for (const g of fam) state.place(g, dest);
+      }
+      if (ok && state.free(t) >= gs.length) {
+        for (const g of gs) state.place(g, t);
+        const delta = state.totalCost() - base;
+        if (!best || delta < best.delta) {
+          const moves: [number, number][] = [];
+          for (let g = 0; g < state.G; g++) if (state.tableOf[g] !== snapshot[g]) moves.push([g, state.tableOf[g]]);
+          best = { delta, moves };
+        }
+      }
+      // undo this attempt
+      for (let g = 0; g < state.G; g++) if (state.tableOf[g] !== snapshot[g] && !gs.includes(g)) state.place(g, snapshot[g]);
+      for (const g of gs) state.place(g, -1);
+    }
+  }
+  restore();
+  return best;
 }
 
 function splitPlace(state: State, gs: number[]) {
@@ -309,6 +402,27 @@ function findTroubled(state: State) {
   return out;
 }
 
+/** Number of hard-rule breaks in the current state. */
+function hardCount(state: State) {
+  let n = 0;
+  for (let g = 0; g < state.G; g++) {
+    const t = state.tableOf[g];
+    if (t < 0) n++;
+    else if (state.guests[g].elder && (state.tables[t].warmth ?? 0.5) < DRAUGHTY) n++;
+  }
+  for (let t = 0; t < state.T; t++) n += Math.max(0, state.wc[t] - state.tables[t].wheelchairSpaces);
+  for (let r = 0; r < state.rules.length; r++)
+    if (state.rules[r].kind === 'apart' && state.ruleCost(r) > 0) n++;
+  return n;
+}
+
+export interface HistoryPoint {
+  i: number;
+  cost: number;
+  best: number;
+  hard: number;
+}
+
 /** Simulated annealing over single-guest moves and two-guest swaps. */
 function anneal(
   state: State,
@@ -320,16 +434,24 @@ function anneal(
 ) {
   const seated: number[] = [];
   for (let g = 0; g < state.G; g++) if (state.tableOf[g] >= 0) seated.push(g);
-  if (seated.length < 2) return { iterations: 0 };
+  const history: HistoryPoint[] = [];
+  if (seated.length < 2) return { iterations: 0, history };
 
   let cost = state.totalCost();
   let bestCost = cost;
+  let bestHard = hardCount(state);
   const best = state.tableOf.slice();
   const T1 = 0.2;
+  const sampleEvery = Math.max(1, Math.floor(maxIter / 100));
   let troubled: number[] = [];
   let i = 0;
   for (; i < maxIter; i++) {
     if ((i & 1023) === 0 && now() - t0 > budgetMs) break;
+    if (i % sampleEvery === 0) {
+      const hard = hardCount(state);
+      if (cost <= bestCost + 1e-9) bestHard = hard;
+      history.push({ i, cost: Math.round(cost), best: Math.round(bestCost), hard: bestHard });
+    }
     const temp = T0 * Math.pow(T1 / T0, i / maxIter);
     if ((i & 511) === 0) troubled = findTroubled(state);
     // A third of the time, work on someone who is currently breaking a rule.
@@ -371,7 +493,33 @@ function anneal(
     }
   }
   for (let g = 0; g < state.G; g++) state.place(g, best[g]);
-  return { iterations: i };
+  history.push({ i, cost: Math.round(bestCost), best: Math.round(bestCost), hard: hardCount(state) });
+  return { iterations: i, history };
+}
+
+/**
+ * What a person filling tables in RSVP order would get: each family at the next
+ * table with room. Used to show how much the solver improves on it.
+ */
+function naiveBaseline(req: SolveRequest, tables: Table[]) {
+  const { state } = buildState(req, tables);
+  naivePlace(state, req.parties);
+  return { cost: Math.round(state.totalCost()), hard: hardCount(state) };
+}
+
+/** Fill tables in RSVP order, the way a person with a spreadsheet would. */
+function naivePlace(state: State, parties: Party[]) {
+  let g = 0;
+  let t = 0;
+  for (const party of parties) {
+    const n = party.guests.length;
+    while (t < state.T && state.free(t) < Math.min(n, state.tables[t].seats)) t++;
+    for (let k = 0; k < n; k++, g++) {
+      let tt = t;
+      while (tt < state.T && state.free(tt) < 1) tt++;
+      if (tt < state.T) state.place(g, tt);
+    }
+  }
 }
 
 function report(req: SolveRequest, state: State, tables: Table[], index: Map<string, number>) {
@@ -518,7 +666,7 @@ export function solve(req: SolveRequest): SolveResult {
     }
     const newParties = new Set<number>();
     for (let g = 0; g < state.G; g++) if (state.tableOf[g] < 0) newParties.add(state.guests[g].party);
-    greedyPlace(state, req.parties, partyOrder(req, state, newParties), index);
+    greedyPlace(state, req.parties, partyOrder(req, state, newParties), index, true);
   } else {
     greedyPlace(state, req.parties, partyOrder(req, state), index);
   }
@@ -526,12 +674,18 @@ export function solve(req: SolveRequest): SolveResult {
   const maxIter = req.maxIterations ?? (mode === 'reseat' ? 60_000 : 150_000);
   const budget = req.timeBudgetMs ?? 4000;
   // Reseat runs cool: fix problems locally, don't wander off and reshuffle the hall.
-  const { iterations } = anneal(state, rand, maxIter, budget, t0, mode === 'reseat' ? 4 : 15);
+  const { iterations, history } = anneal(state, rand, maxIter, budget, t0, mode === 'reseat' ? 4 : 15);
 
   const rep = report(req, state, tables, index);
   return {
     ...rep,
     cost: Math.round(state.totalCost() * 10) / 10,
-    stats: { iterations, ms: Math.round(now() - t0), mode },
+    stats: {
+      iterations,
+      ms: Math.round(now() - t0),
+      mode,
+      history,
+      baseline: mode === 'solve' ? naiveBaseline(req, tables) : undefined,
+    },
   };
 }

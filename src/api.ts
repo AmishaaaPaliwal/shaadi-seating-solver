@@ -9,8 +9,11 @@ const outputs = import.meta.glob('../amplify_outputs.json', { eager: true, impor
 >;
 const cfg = Object.values(outputs)[0];
 // VITE_PLAN_API_URL (set in the Amplify console) wins, so hosting and backend can be deployed separately.
-export const apiUrl: string | undefined =
-  (import.meta.env.VITE_PLAN_API_URL as string | undefined)?.trim() || cfg?.custom?.planApiUrl;
+// Add ?offline to the page URL to force in-browser solving (handy for demos without network).
+const forceOffline = typeof location !== 'undefined' && new URLSearchParams(location.search).has('offline');
+export const apiUrl: string | undefined = forceOffline
+  ? undefined
+  : (import.meta.env.VITE_PLAN_API_URL as string | undefined)?.trim() || cfg?.custom?.planApiUrl;
 
 export type Via = 'aws' | 'browser';
 

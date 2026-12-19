@@ -46,7 +46,7 @@ export function sampleVenue(): Venue {
         id,
         label: `Table ${n}`,
         x: 110 + c * 130,
-        y: 200 + r * 92,
+        y: 178 + r * 86,
         seats: 10,
         wheelchairSpaces: wheelchair.has(id) ? 2 : 0,
       });
@@ -55,20 +55,20 @@ export function sampleVenue(): Venue {
   }
   return {
     width: 1000,
-    height: 760,
-    stage: { x: 330, y: 30, w: 340, h: 90 },
+    height: 700,
+    stage: { x: 330, y: 24, w: 340, h: 80 },
     tables,
     heaters: [
-      { x: 30, y: 230 },
-      { x: 970, y: 230 },
-      { x: 500, y: 150 },
-      { x: 30, y: 420 },
-      { x: 970, y: 420 },
+      { x: 30, y: 210 },
+      { x: 970, y: 210 },
+      { x: 500, y: 135 },
+      { x: 30, y: 390 },
+      { x: 970, y: 390 },
     ],
     draughts: [
-      { x: 500, y: 760, label: 'Main door' },
-      { x: 1000, y: 690, label: 'Side door' },
-      { x: 0, y: 700, label: 'Window' },
+      { x: 500, y: 700, label: 'Main door' },
+      { x: 1000, y: 635, label: 'Side door' },
+      { x: 0, y: 645, label: 'Window' },
     ],
   };
 }

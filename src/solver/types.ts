@@ -94,7 +94,15 @@ export interface SolveResult {
   violations: Violation[];
   metrics: Metrics;
   cost: number;
-  stats: { iterations: number; ms: number; mode: 'solve' | 'reseat' };
+  stats: {
+    iterations: number;
+    ms: number;
+    mode: 'solve' | 'reseat';
+    /** Sampled search progress, for the "how the solver thinks" chart. */
+    history?: { i: number; cost: number; best: number; hard: number }[];
+    /** Same guests seated naively in RSVP order, for comparison. */
+    baseline?: { cost: number; hard: number };
+  };
 }
 
 export interface TraceStep {
