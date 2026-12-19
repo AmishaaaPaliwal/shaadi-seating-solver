@@ -424,7 +424,7 @@ export default function App() {
     ['guests', 'users', 'Guests', ''],
     ['rules', 'rules', 'Rules', wedding.rules.length ? String(wedding.rules.length) : ''],
     ['share', 'qr', 'Share', ''],
-    ['dayof', 'door', 'Day-of', snap.waitlist.length && dayOn ? String(snap.waitlist.length) : ''],
+    ['dayof', 'door', 'On the day', snap.waitlist.length && dayOn ? String(snap.waitlist.length) : ''],
     ['aws', 'cloud', 'AWS', ''],
   ];
 
@@ -650,7 +650,7 @@ export default function App() {
                   done: dayOn,
                   label: 'Run the wedding day',
                   hint: 'Check families in at the door, release no-shows and handle seat changes.',
-                  action: 'Open Day-of',
+                  action: 'Open On the day',
                   onAction: () => setSection('dayof'),
                 },
               ]}
@@ -745,6 +745,15 @@ export default function App() {
                 </div>
               </div>
             </>
+          )}
+          {section === 'dayof' && (
+            <div className="card dayof-intro">
+              <h2>On the wedding day</h2>
+              <p className="muted small">
+                Keep this open at the venue while guests arrive. Tick families in at the door, free the seats of no-shows,
+                seat relatives who turned up unannounced, and approve seat changes guests send from the QR page.
+              </p>
+            </div>
           )}
           {section === 'dayof' && out && (
             <SeatChanges

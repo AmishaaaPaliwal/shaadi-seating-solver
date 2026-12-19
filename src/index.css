@@ -2818,3 +2818,13 @@ p.sc-why.bad {
     display: none;
   }
 }
+.rail-btn span {
+  text-align: center;
+  line-height: 1.15;
+}
+.dayof-intro h2 {
+  margin-bottom: 4px;
+}
+.dayof-intro p {
+  margin: 0;
+}

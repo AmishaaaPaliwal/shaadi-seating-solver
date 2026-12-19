@@ -17,7 +17,7 @@ Built for **WinterHacks 2026** (WeMakeDevs × AWS Builder Center), theme: *Shaad
 | **Layout builder** | Add round tables, rectangular tables, chair rows and heaters, then drag them into place. Moving a heater changes which tables are warm, and the plan is re-checked straight away. |
 | **Mehendi · Sangeet · Wedding** | One guest list, three events, each with its own hall and plan: long tables for Mehendi (bride's side), chair rows for Sangeet, round tables for the wedding. |
 | **Find my table (QR)** | Publish the plan and print the QR poster. Guests scan it, type their name, and see their table, a map from the door and their tablemates. Only matching names are returned, never the whole list. |
-| **Seat changes from guests** | A guest who sat somewhere else taps *"I'm sitting somewhere else"* on the QR page. The host sees the request in Day-of with the same rule checks as drag-and-drop and accepts it in one click; if the table is full, it suggests a swap with someone sitting alone. |
+| **Seat changes from guests** | A guest who sat somewhere else taps *"I'm sitting somewhere else"* on the QR page. The host sees the request under **On the day** with the same rule checks as drag-and-drop and accepts it in one click; if the table is full, it suggests a swap with someone sitting alone. |
 | **Wedding-day mode** | Check families in as they arrive, release no-show seats, and seat the waitlist with the fewest moves. |
 | **Import, print, export** | Paste a guest list from Excel or Google Sheets, or upload a CSV. Print an A–Z entrance board and table-by-table lists, or download a CSV for the caterer. |
 | **Explains itself** | Every table says why it is warm or draughty and who sits there, and the dashboard shows how many rule breaks a naive plan would have (56) against the solver (0). |
@@ -76,7 +76,7 @@ npm test           # solver tests: hard rules, late RSVP, pipeline
 ```
 src/solver/            solver engine, workflow steps, warmth model (shared with Lambda)
 src/data/              sample 400-guest wedding, events, late RSVP, waitlist, guest-list import
-src/components/        2D floor plan, 3D hall, layout builder, Day-of, Share/QR, panels
+src/components/        2D floor plan, 3D hall, layout builder, On the day, Share/QR, panels
 src/FindTable.tsx      guest-facing "Find my table" page (?find=<id>)
 src/directory.ts       published directory + name search (shared with Lambda)
 amplify/               Amplify Gen 2 backend: Lambdas, Step Functions, DynamoDB, function URL
