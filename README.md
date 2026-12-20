@@ -4,7 +4,13 @@ Seat 400 guests at a winter wedding: grandparents away from the draught, space f
 
 Built for **WinterHacks 2026** (WeMakeDevs × AWS Builder Center), theme: *Shaadi Seating Solver*.
 
-**Live demo:** https://shaadi-seating-solver-zsicuu.amplify.app/ · **Video:** _add your YouTube link here_
+**Live demo:** https://shaadi-seating-solver-zsicuu.amplify.app/ · **Demo video (2:59):** https://youtu.be/E29or280v4E
+
+## Demo video
+
+[![Shaadi Seating Solver demo video](https://img.youtube.com/vi/E29or280v4E/maxresdefault.jpg)](https://youtu.be/E29or280v4E)
+
+A 3-minute walkthrough: the problem, every feature in the app, how AWS Amplify, Lambda, Step Functions and DynamoDB fit together, and the architecture and tech stack. English subtitles are included.
 
 ## What it does
 
